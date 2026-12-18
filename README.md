@@ -1,10 +1,21 @@
-# Fovea ADV Firmware
+<p align="center">
+  <img src="docs/images/fovea-adv.png" width="132" height="132" alt="Fovea ADV">
+</p>
 
-Turn a stock **M5Stack Cardputer ADV** into a pocket keyboard and push-to-talk microphone for your Mac. The little companion on the screen lets you know when Codex needs you.
+<h1 align="center">Fovea ADV Firmware</h1>
 
-[Download firmware 0.4.10](https://github.com/jackerjay/fovea-adv-firmware/releases/download/v0.4.10/Fovea-ADV-0.4.10.zip) · [Get the Mac app](https://github.com/jackerjay/fovea-adv-mac) · [Changelog](CHANGELOG.md) · [Build status](https://github.com/jackerjay/fovea-adv-firmware/actions/workflows/firmware.yml)
+<p align="center">Turn your Cardputer ADV into a pocket keyboard, a push-to-talk mic and a home for Fovea.</p>
 
-![Cardputer ADV with the Fovea companion showing a running Codex task](docs/images/cardputer-adv.png)
+<p align="center">
+  <a href="https://github.com/jackerjay/fovea-adv-firmware/releases/download/v0.4.10/Fovea-ADV-0.4.10.zip">Download firmware 0.4.10</a> &nbsp;·&nbsp; <a href="https://github.com/jackerjay/fovea-adv-mac">Mac app</a> &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp; <a href="README.zh-CN.md">简体中文</a>
+  <br>
+  M5Stack Cardputer ADV · 8 MB flash · Requires the Fovea updater
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/cardputer-adv-dark.png">
+  <img src="docs/images/cardputer-adv.png" width="100%" alt="Cardputer ADV with the Fovea companion showing a running Codex task">
+</picture>
 
 ## From typing to talking
 
@@ -12,7 +23,7 @@ Start typing over USB or Bluetooth. Keep letters on the base layer and put short
 
 With the Mac voice bridge ready, hold **G0** to dictate. Release it to finish. Choose **Typeless** for apps that toggle dictation or **Hold** for apps that listen while a shortcut is pressed. The keyboard and live voice input both work without a microSD card.
 
-## A glance at your desk
+## Check Codex at a glance
 
 Leave your editor in front. With the optional Codex integration, the companion shows when a task is running, waiting for you, or finished.
 
@@ -43,6 +54,6 @@ Wi-Fi updates are optional and off by default. A writable microSD card lets the 
 
 ## Project
 
-[Build from source](firmware/README.md) · [Device protocol](outputs/ADV-Status-Protocol-v1.md) · [Signed update channels](https://github.com/jackerjay/fovea-adv-firmware/tree/codex/updates)
+[Build from source](firmware/README.md) · [Build status](https://github.com/jackerjay/fovea-adv-firmware/actions/workflows/firmware.yml) · [Device protocol](outputs/ADV-Status-Protocol-v1.md) · [Signed update channels](https://github.com/jackerjay/fovea-adv-firmware/tree/codex/updates)
 
 Original code is [MIT licensed](LICENSE). [Themes](outputs/ADV-Theme-Credits.md), [fonts](prototype/references/ADV-FONT-LICENSE.txt) and third-party artwork retain their own terms. Some characters are for noncommercial use only. The product preview uses [M5Stack’s device photo](https://docs.m5stack.com/en/core/Cardputer-Adv) and screens rendered by the firmware with sample data.
