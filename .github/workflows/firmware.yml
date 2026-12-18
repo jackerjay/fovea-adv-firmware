@@ -2,7 +2,8 @@ name: Build Cardputer ADV firmware
 on:
   push:
     branches: ['codex/main']
-    paths: ['firmware/**', 'scripts/**', 'tests/**', 'themes/**', '.github/workflows/firmware.yml']
+  pull_request:
+    branches: ['codex/main']
   workflow_dispatch:
 
 permissions:

@@ -15,7 +15,7 @@ if __package__:
 else:
     from release import ROOT, SLOT, inspect_packet, public_key, require, sha, verify
 
-CHANNELS = {"tested": "实机验证版", "preview": "候选版"}
+CHANNELS = {"tested": "Release", "preview": "Preview"}
 DOMAIN = b"Fovea ADV firmware channel v1\0"
 FONT = "ADV-FONT-LICENSE.txt"
 NOTES = "RELEASE.md"
@@ -91,9 +91,10 @@ def index(repo, public):
     target = repo/"README.md"
     if target.exists():
         require(read(target, MAX_DOC).startswith(marker.encode()), "Existing README is not generated")
-    page = [marker, "# Fovea ADV 固件", "",
-            "适用于配备 8 MB Flash 的 M5Stack Cardputer ADV。当前为本地开发签名。", "",
-            "| 渠道 | 版本 | 构建号 | 更新包 | 压缩下载 |",
+    page = [marker, "# Fovea ADV firmware updates", "",
+            "Signed application updates for the 8 MB M5Stack Cardputer ADV. "
+            "Choose **Release** for regular updates. **Preview** is for testing.", "",
+            "| Channel | Version | Build | Update package | Archive |",
             "| --- | --- | --- | --- | --- |"]
     for name, label in CHANNELS.items():
         if not (repo/f"{name}.json").exists():
@@ -102,16 +103,18 @@ def index(repo, public):
         folder, package, zipped = paths(info)
         page.append(f"| [{label}]({name}.json) | [{info['version']}]({folder}/{NOTES}) | "
                     f"{info['build']} | [.fadv]({folder}/{package}) | "
-                    f"[ZIP · {info['zipSize']:,} 字节]({folder}/{zipped}) |")
+                    f"[ZIP · {info['zipSize']:,} bytes]({folder}/{zipped}) |")
     require(len(page) > 7, "No verified channels")
-    page += ["", "## 更新步骤", "",
-             "1. 日常使用请选择实机验证版。点版本号查看说明。候选版用于测试，日常更新只接受更高构建号。",
-             "2. 下载签名包。若下载 ZIP，请先解压，保留随附的说明和字体许可。",
-             "3. 保持蓝牙配对并连接 USB 数据线，让 ADV 开机并进入打字模式。",
-             "4. 在 Mac 客户端「固件管理」的「固件更新」中选择 .fadv，核对目标后在机身按 Enter。",
-             "5. 保持连接，等设备重启并核对实际构建号。", "",
-             "本仓库只分发应用更新。尚未安装更新器的旧设备请先使用 Mac 的「安装与迁移」。"
-             "如设备已无法启动，请使用「救援刷机」。", ""]
+    page += ["", "## Install an update", "",
+             "1. Keep your paired ADV in typing mode and connect it to the Mac over USB.",
+             "2. In **Firmware → Update**, check for updates or select an extracted `.fadv` file.",
+             "3. Confirm the higher build number on the device and press **Enter**. "
+             "Leave the cable connected until the device restarts.", "",
+             "These packages require a compatible Fovea ADV updater. "
+             "First installation and recovery require separate images.", "",
+             "[Firmware](https://github.com/jackerjay/fovea-adv-firmware) · "
+             "[Mac app](https://github.com/jackerjay/fovea-adv-mac) · "
+             "[Build history](https://github.com/jackerjay/fovea-adv-firmware/actions/workflows/firmware.yml)", ""]
     atomic_write(target, "\n".join(page).encode())
     return target
 

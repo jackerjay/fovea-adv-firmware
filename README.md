@@ -1,43 +1,48 @@
 # Fovea ADV Firmware
 
-独立构建原装 Cardputer ADV 的固件与签名更新渠道。无需 Mac 客户端源码或已安装的应用。版本与构建号在 [Version.hpp](firmware/DotADV/Version.hpp) 中管理。协议与 [Mac 端](outputs/ADV-Status-Protocol-v1.md)以 DOT2、配置 v1 和签名包 v1 对接。
+Turn a stock **M5Stack Cardputer ADV** into a pocket keyboard and push-to-talk microphone for your Mac. The little companion on the screen lets you know when Codex needs you.
 
-[桌面客户端](https://github.com/jackerjay/fovea-adv-mac) · [签名更新目录](https://github.com/jackerjay/fovea-adv-firmware/tree/codex/updates) · [构建记录](https://github.com/jackerjay/fovea-adv-firmware/actions/workflows/firmware.yml)
+[Download firmware 0.4.10](https://github.com/jackerjay/fovea-adv-firmware/releases/download/v0.4.10/Fovea-ADV-0.4.10.zip) · [Get the Mac app](https://github.com/jackerjay/fovea-adv-mac) · [Changelog](CHANGELOG.md) · [Build status](https://github.com/jackerjay/fovea-adv-firmware/actions/workflows/firmware.yml)
 
-## 获取更新
+![Cardputer ADV with the Fovea companion showing a running Codex task](docs/images/cardputer-adv.png)
 
-正常开机的 ADV 用 Mac 应用的「固件管理 → 固件更新」手动检查，按机身 Enter 确认。已配网的设备可以在系统设置中另行启用 SD 卡下载。自动下载默认关闭。更新源为 `https://raw.githubusercontent.com/jackerjay/fovea-adv-firmware/refs/heads/codex/updates`。机身手动填写时去掉 `https://`。
+## From typing to talking
 
-GitHub Actions 仅编译、校验并保存构建输入，不持有签名私钥。CI 附件不能直接作为更新包。应用和设备会验证签名清单与 `.fadv` 文件，拒绝相同或更低的构建号。
+Start typing over USB or Bluetooth. Keep letters on the base layer and put shortcuts on the other three layers. For example, you can set **Fn + Q** to open a layer where **5** pastes from the clipboard. Release the keys and **5** types a number again.
 
-## 版本记录
+With the Mac voice bridge ready, hold **G0** to dictate. Release it to finish. Choose **Typeless** for apps that toggle dictation or **Hold** for apps that listen while a shortcut is pressed. The keyboard and live voice input both work without a microSD card.
 
-[0.4.10](firmware/notes/0.4.10.md)调整了实机回传缓冲，增加伙伴表情、设置高亮和可中断的页面过渡。
+## A glance at your desk
 
-[0.4.9 候选版](firmware/notes/0.4.9.md)新增机身和 Mac 配网、已匹配设备的局域网连接，以及 USB 和 Wi-Fi 下的 SD 卡文件管理。支持无卡联网。
+Leave your editor in front. With the optional Codex integration, the companion shows when a task is running, waiting for you, or finished.
 
-[0.4.8 候选版](firmware/notes/0.4.8.md)支持 Fn 层继续临时切换到 L2、L3。机身编辑器保留自定义组合键。
+| Running | Needs input | Done |
+| :---: | :---: | :---: |
+| ![Fovea watching a running task](docs/images/running.png) | ![Fovea waiting for your response](docs/images/needs-input.png) | ![Fovea celebrating a completed task](docs/images/done.png) |
 
-[0.4.7 候选版](firmware/notes/0.4.7.md)新增独立的 Wi-Fi 签名更新。仅在启用且 SD 卡可写时联网。实机 Wi-Fi 和断电回退仍需独立验证。
+Press **Fn + Enter** to explore the device. Use **Left / Right** to switch pages. On the companion page, **Up / Down** cycles through 13 companions. In menus, use **Up / Down** to select, **Enter** to open and **Esc** to go back.
 
-[0.4.6 候选版](firmware/notes/0.4.6.md)支持 C1 可选听写文字副本。无卡、未授权时不启动 SD 任务。实卡验收待完成。
+| Shortcut | What it does |
+| --- | --- |
+| **Fn + P** | Open Bluetooth pairing or link the paired keyboard to the Mac app. |
+| **Fn + G** | Set the voice trigger, shortcut and dictation mode. |
+| **Fn + I** | Check the device ID, pairing ID and firmware version. |
+| **Fn + Enter** | Switch between typing and device navigation. |
 
-## 构建和验证
+## Update your ADV
 
-在 macOS 上使用 Python 3.11 或更高版本、Clang、OpenSSL 和 Arduino CLI 1.6.0。将 CLI 放在 PATH 或 .tools/bin。首次运行使用 setup 获取锁定版本的开发板和库。已有工具目录可通过 FOVEA_ARDUINO_TOOLS 指定。
+**Already running Fovea ADV?** The [signed 0.4.10 release](https://github.com/jackerjay/fovea-adv-firmware/releases/tag/v0.4.10) is an application update for the 8 MB Cardputer ADV with a compatible updater and matching verification key.
 
-```sh
-sh scripts/arduino.sh setup
-sh scripts/check.sh
-sh scripts/arduino.sh
-```
+1. Connect the paired device over USB and leave it in typing mode.
+2. In the Mac app, open **Firmware → Update** and check for updates. For an offline update, extract the ZIP and choose the `.fadv` file.
+3. Check the build number on the device, press **Enter** and keep it connected until it restarts. Press **Fn + I** to check the installed version.
 
-未指定密钥时只生成无签名开发镜像，关闭 USB 更新接收器。设置 `FOVEA_VERIFY_KEY=firmware/release.der` 可以只用公钥编译带接收器的镜像。正式签名在仓库外管理密钥。修改 [小屏配色表](themes/companions.json) 或伙伴素材后，在有 Playwright 和 Chrome 的开发环境运行 `python3 scripts/tiles.py`。图像及字体许可见 [主题署名](outputs/ADV-Theme-Credits.md)及 [字体许可](prototype/references/ADV-FONT-LICENSE.txt)。
+Wi-Fi updates are optional and off by default. A writable microSD card lets the device stage downloads. You can also manage files from the Mac over USB or a paired local network.
 
-[固件打包和发布渠道](firmware/README.md)中，仓库目录和 DER 公钥使用独立的本地路径。可从已信任的构建取得公钥。签名、渠道生成和检查均不上传，也不写入设备。
+**Still on the factory demo?** First installation requires a full flash image. The update ZIP cannot initialize or recover a device. The [firmware guide](firmware/README.md) covers building from source and explains the package formats.
 
-历史协议、署名及接入说明保留了原工程的演示路径。独立检出不包含已生成的 HTML 演示、旧版安装包、演示动图和实机备份。
+## Project
 
-## 许可与署名
+[Build from source](firmware/README.md) · [Device protocol](outputs/ADV-Status-Protocol-v1.md) · [Signed update channels](https://github.com/jackerjay/fovea-adv-firmware/tree/codex/updates)
 
-原创代码采用 [MIT](LICENSE)。[第三方主题](outputs/ADV-Theme-Credits.md)、[字库](prototype/references/ADV-FONT-LICENSE.txt)、品牌与商标分别遵循各自的使用条件。部分角色素材仅限非商业使用。分发时请一并保留相应的署名及许可。
+Original code is [MIT licensed](LICENSE). [Themes](outputs/ADV-Theme-Credits.md), [fonts](prototype/references/ADV-FONT-LICENSE.txt) and third-party artwork retain their own terms. Some characters are for noncommercial use only. The product preview uses [M5Stack’s device photo](https://docs.m5stack.com/en/core/Cardputer-Adv) and screens rendered by the firmware with sample data.

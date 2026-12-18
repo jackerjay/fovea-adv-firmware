@@ -79,8 +79,8 @@ class Releases(unittest.TestCase):
         self.assertEqual(names, sorted(["preview.json", "tested.json", channel.NOTES, channel.FONT,
                                        self.package.name, self.package.stem+".zip"]))
         page = channel.index(self.repo, self.public)
-        self.assertIn("实机验证版", page.read_text())
-        self.assertIn("候选版", page.read_text())
+        self.assertIn("[Release](tested.json)", page.read_text())
+        self.assertIn("[Preview](preview.json)", page.read_text())
         page.write_text("Custom README")
         with self.assertRaises(ValueError):
             channel.index(self.repo, self.public)
