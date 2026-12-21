@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 namespace dot {
-constexpr uint32_t firmwareBuild=2026122101;
+constexpr uint32_t firmwareBuild=2026122102;
 constexpr char firmwareVersion[]="0.4.11";
 // INFO v1. Bit 13 is C1 text copy. Only signed, rollback-capable builds
 // have bit 14 for the Wi-Fi updater and bit 15 for Drive v1. Bit 16 enables UTC and the local offset.
