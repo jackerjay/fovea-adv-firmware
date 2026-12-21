@@ -67,6 +67,8 @@ struct CardTask {
     if(worker)xTaskNotifyGive(worker);
   }
   bool busy()const{return state.load()!=0;}
+  std::atomic<bool> receiving{false}; // includes gaps between copy packets
+  bool copying()const{return busy()||receiving.load();}
   static void run(void *ptr){
     auto &q=*static_cast<CardTask*>(ptr);
     Receiver<CardStorage> receiver;
@@ -77,9 +79,10 @@ struct CardTask {
       const uint32_t live=q.epoch.load();
       if(current!=live){receiver.reset();current=live;}
       receiver.expire(millis());
-      if(!submitted)continue;
+      if(!submitted){q.receiving=receiver.body!=nullptr;continue;}
       auto alive=[&](){return q.epoch.load()==current && q.ticket==current;};
       if(alive())receiver.receive(q.request,q.length,q.response,millis(),alive);
+      q.receiving=receiver.body!=nullptr;
       wipe(q.request,sizeof(q.request));q.state=2;
     }
   }

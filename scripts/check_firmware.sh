@@ -35,11 +35,16 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/DotADV tests/upgrade.cpp -o 
 .build/host-direct rollback
 clang++ -std=c++17 -Wall -Wextra -Werror -DFOVEA_TEST_AIR -DFOVEA_DIRECT -Ifirmware/DotADV tests/controller.cpp -o .build/host-wireless
 .build/host-wireless air
+.build/host-wireless power
 .build/host-desk
 .build/host-controller clock
 .build/host-controller intro
 .build/host-controller
 .build/host-controller typeless
+.build/host-controller wave
+.build/host-controller power
+.build/host-controller wake
+.build/host-controller deadline
 .build/host-controller language
 .build/host-controller desk
 .build/host-controller layers

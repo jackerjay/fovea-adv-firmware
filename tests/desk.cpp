@@ -2,6 +2,8 @@
 #include <deque>
 #include <vector>
 #include "UsbLink.hpp"
+#include "AgentBoard.hpp"
+#include "Version.hpp"
 using namespace dot;
 struct Store {
   Config saved;
@@ -34,7 +36,39 @@ struct SerialPort {
     in.insert(in.end(),b,b+n+9);in.insert(in.end(),hash,hash+16);
   }
 };
+static void taskPackets(){
+  assert(firmwareInfo[14]&2);
+  Desk desk;
+  AgentBoard d;
+  uint8_t p[90]={6,25,0,0,0,1,1,0x57,0x13,0,0,'R','e','a','d'};
+  auto send=[&](int source,int id,int state,bool usb){
+    p[5]=source;p[6]=state;put32(p+7,id);
+    desk.news=false;desk.command(p,15,123,usb);if(!desk.news)return;
+    d.push(desk.pending,desk.pendingTask,desk.pendingAt);
+  };
+  send(0,555,1,true);send(1,0,1,false);send(4,42,1,true);send(1,42,6,false);
+  assert(!desk.news&&!d.count);
+  send(1,0x1357,1,true);send(1,0x1357,1,false);
+  assert(d.total(0,1)==1&&d.count==1&&d.slots[0].used==1);
+  assert(d.slots[0].items[0].at==25&&!strcmp(d.latest().text,"Read"));
+  send(1,0x1357,2,false);send(1,0x2568,1,false);send(2,0x1357,1,true);send(3,0x4567,4,true);
+  int keys[12];
+  assert(d.total(0,1)==2&&d.total(0,2)==1&&d.groups(keys)==3&&d.tasks(keys)==2);
+  assert(d.slots[keys[0]].key==0x2568&&d.slots[keys[1]].key==0x1357);
+  d.move(true,0);d.log=true;d.move(true,1);
+  assert(d.event==1&&d.slots[d.slot].items[1].message.state==1);
+  send(2,0x1357,4,true);send(1,0x1357,4,false);
+  assert(d.total(0,1)==1&&!d.total(0,2)&&d.source==1&&d.event==2&&d.slots[d.slot].key==0x1357);
+  for(int i=0;i<32;i++)send(3,100+i,4,true);
+  assert(d.count==12&&d.total(0,1)==1);
+  desk.reset();d.push(desk.pending,desk.pendingTask,desk.pendingAt);
+  assert(!d.count&&!d.latest().source&&!d.log);
+  d.push({1,1,"Shell"});d.push({1,1,"Read"});
+  assert(d.count==1&&!d.total(0,1)&&d.slots[0].used==2);
+  puts("PASS keyed USB/BLE tasks, grouping, stable selection, history, capacity, reset and legacy");
+}
 int main(){
+  taskPackets();
   Desk d;Store store;VoiceProfiles legacy;legacy.typeless=true;
   d.load(store,legacy);
   assert(d.current.valid() && d.current.mode==1 && d.current.rev==1 && !store.writes);

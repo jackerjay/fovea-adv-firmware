@@ -9,6 +9,10 @@ inline int fieldWidth(int x,int y){
   if(y==9 && x==166)return 32;  // percentage, before the battery icon
   if(y==81 && x==10)return 68;  // dashboard, before the dial
   if(y==89 && x==10)return 152; // current binding, before the action count
+  if(x==11 && y>=21 && y<=97)return 144; // SSID, before signal strength
+  if(x==40 && (y==29||y==59||y==89))return 89; // group before the wait marker
+  if(x==30 && y>=21&&y<113)return 131; // task label before status
+  if(x==30 && y==2)return 94;
   if(y==31 && x==96)return 92;  // theme, before the clock
   if(y==59 && x==125)return 78; // agent state, before the activity dots
   return 232-x;

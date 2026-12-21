@@ -40,7 +40,7 @@ struct Radio : NimBLEServerCallbacks, NimBLECharacteristicCallbacks {
   void resetControl(){desk.reset();wire.reset();}
   Preferences prefs;
   bool storageOK=false;
-  bool serviceChangeSent=false;
+  bool serviceChangeSent=false,suspending=false;
   char name[12]="DOT ADV";
   std::mutex lock;
   using Guard=std::lock_guard<std::mutex>;
@@ -166,7 +166,7 @@ struct Radio : NimBLEServerCallbacks, NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic *c,NimBLEConnInfo &info) override {
     if(!trusted || conn!=info.getConnHandle() || !info.isEncrypted() || !info.isAuthenticated())return;
     Guard guard(lock);
-    if(!storageOK)return;
+    if(!storageOK||suspending)return;
     auto v=c->getValue();auto p=v.data();
     if(c==proof){
       if(v.size()!=49)return;

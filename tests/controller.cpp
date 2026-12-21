@@ -76,13 +76,15 @@ struct LGFXBase {
     // Same panel geometry and rotation offset as M5GFX on the ADV.
     int width()const{return (orientation+1)%2?240:135;}
     int height()const{return (orientation+1)%2?135:240;}
-    void setBrightness(int){}
+    int brightness=-1;
+    void setBrightness(int level){brightness=level;}
 };
 }
 struct M5Canvas:lgfx::LGFXBase {
     lgfx::LGFXBase *panel;
     M5Canvas(lgfx::LGFXBase *p):panel(p){}
-    void pushSprite(int,int){}
+    int pushes=0;
+    void pushSprite(int,int){++pushes;}
     uint8_t pixels[dot::lcdPixels]{};
     bool allocated=false;
     void *getBuffer(){return allocated?pixels:nullptr;}
@@ -120,10 +122,14 @@ struct MatchView {bool bound=true,window=false,pending=false,verified=true;char 
 struct Radio{
     Desk desk;
     std::mutex lock;using Guard=std::lock_guard<std::mutex>;
-    bool useWire=false,confirmed=false;
+    bool useWire=false,confirmed=false,suspending=false;
     struct Port {
 #ifdef FOVEA_TEST_AIR
-        struct {bool busy()const{return false;}} copies;
+        struct {
+            bool transfer=false;
+            bool busy()const{return false;}
+            bool copying()const{return transfer;}
+        } copies;
 #endif
         void init(){}
 #ifdef FOVEA_DIRECT
@@ -170,6 +176,17 @@ struct Radio{
         }
         bool failSave=false;
         bool english=false;int writes=0;
+        uint8_t wave=0,display=4;
+        uint8_t getUChar(const char *k,uint8_t){
+            if(!strcmp(k,"dispPower"))return display;
+            assert(!strcmp(k,"voiceWave"));return wave;
+        }
+        size_t putUChar(const char *k,uint8_t v){
+            if(failSave)return 0;
+            if(!strcmp(k,"dispPower")){display=v;++writes;return 1;}
+            assert(!strcmp(k,"voiceWave"));
+            wave=v;++writes;return 1;
+        }
         int16_t zone=unknownZone;
         int16_t getShort(const char *k,int16_t){assert(!strcmp(k,"clockZone"));return zone;}
         size_t putShort(const char *k,int16_t v){assert(!strcmp(k,"clockZone"));zone=v;return 2;}
@@ -327,7 +344,7 @@ static void languageCase(){
         }else for(unsigned char ch:lcd.output)assert(ch<128);
         assert(!lcd.clip);
     }
-    switchPage(Home);step();openMenu();press(Up);press(Up);press(Return);
+    switchPage(Home);step();openMenu();press(Down);press(Down);press(Return);
     radio.prefs.failSave=true;press(Down);press(Return);
     assert(uiEnglish && radio.prefs.english && menu.saveFailed && page==LanguageMenu);
     radio.prefs.failSave=false;press(Return);
@@ -376,12 +393,157 @@ static void themeCase(){
                 assert(at(lcd.labels,8,116)==companionThemes[pet].accent);
             if(view==SystemMenu || view==LanguageMenu || view==Agents){
                 const int y=view==SystemMenu?25:view==LanguageMenu?48:29;
-                assert(at(lcd.fills,7,y)==companionThemes[pet].accent && at(lcd.labels,15,y)==selectedInk);
+                assert(at(lcd.fills,7,y)==companionThemes[pet].accent && at(lcd.labels,view==Agents?40:15,y)==selectedInk);
             }
-            if(view==Layers)assert(at(lcd.labels,10,31)==companionThemes[pet].emphasis);
-            if(view==KeyPick)assert(at(lcd.fills,21,91)==companionThemes[pet].accent);
+            if(view==Layers)assert(at(lcd.labels,29,25)==selectedInk);
+            if(view==KeyPick)assert(at(lcd.fills,30,68)==companionThemes[pet].accent);
         }
     }
+}
+static void powerCase(){
+    using power::Stage;
+    using power::Menu;
+    auto press=[](int k){step(keyMask(k));step();};
+    auto &p=menu.display;
+    auto &lcd=M5Cardputer.Display;
+    radio.prefs.value=MicKey{25,5,0}.pack();
+    radio.prefs.display=255;
+    canvas.allocated=true;radio.online=true;
+    begin();step(0,false,1800);
+    auto original=radio.desk.current;
+    assert(p.saved.mode==power::Balanced && p.saved.timer==1);
+    step(navigationChord);step();press(Left);press(Up);
+    assert(menu.item==menu.displayItem());
+    press(Return);press(Left);press(Up);
+    assert(p.view==Menu::Display && p.row==3);
+    press(Return);press(Down);press(Grave);
+    assert(p.view==Menu::Display && p.row==3 && p.saved.timer==1);
+    press(Return);press(Down);radio.prefs.failSave=true;press(Return);
+    assert(p.error && p.saved.timer==1 && !radio.prefs.writes);
+    radio.prefs.failSave=false;press(Return);
+    assert(!p.error && p.view==Menu::Display && p.saved.timer==2);
+    press(Up);press(Return);
+    assert(p.view==Menu::Closed && p.saved.mode==power::AlwaysOn);
+    step(0,false,7300000);
+    assert(lcd.brightness==power::normal && !power::sleepRequests);
+    press(Return);press(Down);assert(p.row==0);
+    press(S);press(Return);
+    assert(p.saved.mode==power::Saver && p.saved.timer==2 && radio.prefs.writes==3);
+    press(Grave);press(Grave);assert(page==Home);
+    assert(!memcmp(&original,&radio.desk.current,sizeof(original)));
+    begin();assert(p.saved.mode==power::Saver && p.saved.timer==2);
+    step(0,false,14999);assert(lcd.brightness==power::normal);
+    step(0,false,1);assert(lcd.brightness==power::dimmed);
+    step(0,false,45000);assert(!lcd.brightness);
+    int frames=canvas.pushes;
+    radio.desk.news=true;
+    step(0,false,60000);assert(canvas.pushes==frames && !lcd.brightness);
+    step(keyMask(A));assert(lcd.brightness==power::normal && radio.output.keys[0]==4);
+    step();step(0,false,60000);assert(!lcd.brightness);
+    radio.reports.clear();step(0,true);
+    assert(lcd.brightness==power::normal && audio.run && page==Live);
+    waitTicks(true,50);assert(taps()==1);
+    step();acknowledge();waitTicks(false,75);
+    assert(taps()==2 && !ownsKeyboard() && page==Home && !waveTail);
+    p.saved={power::Balanced,3};
+    step(0,false,7500000);assert(!lcd.brightness && !power::sleepRequests);
+    power::Policy policy;
+    assert(policy.after(29999)==Stage::Bright && policy.after(30000)==Stage::Dim);
+    assert(policy.after(119999)==Stage::Dim && policy.after(120000)==Stage::Off);
+    for(int i=0;i<3;++i){
+        policy.timer=i;
+        auto until=power::delays[i]*60000U;
+        assert(policy.after(until-1)==Stage::Off && policy.after(until)==Stage::Sleep);
+    }
+    p.saved={};
+    step(keyMask(A));step();
+    power::mockArm=false;step(0,false,3600000);
+    assert(!power::sleepRequests && !radio.suspending && lcd.brightness==power::normal);
+    power::mockArm=true;step(0,false,1800);
+    clockMs=0xffffff00;step(keyMask(A));step();
+    step(0,false,3599999);
+    assert(!power::sleepRequests && !lcd.brightness);
+    radio.desk.since=clockMs;radio.desk.offset=3;
+    step(0,false,1);assert(!power::sleepRequests);
+    radio.desk.offset=0;
+#ifdef FOVEA_TEST_AIR
+    radio.wire.copies.transfer=true;step();assert(!power::sleepRequests);
+    radio.wire.copies.transfer=false;
+    air::shared.active=true;air::shared.stage=air::Stage::Download;
+    step();assert(!power::sleepRequests);
+    air::shared.active=false;
+#endif
+    step();assert(power::sleepRequests==1 && radio.suspending);
+    puts("PASS display menu, isolated NVS, saver, backlight, first key, G0, clock wrap and sleep guards");
+}
+static void deadlineCase(){
+    canvas.allocated=true;radio.online=true;
+    begin();
+    uint8_t open[]={4,12,0,0,0};
+    for(int sec=1;sec<3600;++sec){
+        radio.desk.command(open,sizeof(open),clockMs,false);
+        radio.desk.news=sec%60==0;
+        step(0,false,1000);
+        assert(power::sleepRequests==0);
+    }
+    step(0,false,999);assert(!power::sleepRequests);
+    step(0,false,1);
+    assert(power::sleepRequests==1 && radio.suspending);
+    puts("PASS 3600 second idle deadline with continuous viewer requests and agent updates");
+}
+static void wakeCase(){
+    power::mockWake=true;
+    radio.prefs.value=MicKey{25,5,0}.pack();
+    M5Cardputer.BtnA.state=true;
+    begin();step(0,true,600);assert(idlePower.reconnecting && !intro.visible);
+    radio.online=true;waitTicks(true,60);
+    assert(!audio.run && !taps() && idlePower.consumeG0);
+    step();step(0,true);waitTicks(false,15);
+    assert(!audio.run && !taps() && !idlePower.reconnecting && page==Home);
+    waitTicks(true,50);assert(audio.run && taps()==1);
+    step();acknowledge();waitTicks(false,75);assert(taps()==2 && page==Home);
+    radio.online=false;begin();step(0,false,200);assert(idlePower.reconnecting);
+    step(0,true);radio.online=true;waitTicks(true,20);
+    assert(!audio.run && idlePower.consumeG0);
+    waitTicks(false,20);assert(!idlePower.reconnecting);
+    radio.online=false;begin();step(0,false,12000);
+    assert(!hasBridge && !idlePower.reconnecting && page==Home && !audio.run);
+    step(keyMask(A));assert(radio.output.keys[0]==4);
+    puts("PASS G0 wake, debounce, late bridge, fresh press and offline fallback");
+}
+static void waveCase(){
+    auto press=[](int k){step(keyMask(k));step();};
+    canvas.allocated=true;radio.online=true;radio.prefs.wave=255;
+    begin();step();assert(menu.wave==Flow);
+    auto config=radio.desk.current;
+    step(navigationChord);step();press(Left);
+    for(int i=0;i<WaveItem;i++)press(Down);
+    assert(page==SystemMenu && menu.item==WaveItem);
+    press(Return);press(Up);press(Right);
+    assert(menu.draftWave==ThinBars && menu.wave==Flow && page==SystemMenu);
+    press(Grave);assert(menu.draftWave<0 && !radio.prefs.writes);
+    press(Return);press(Return);assert(!radio.prefs.writes);
+    press(Return);press(Down);radio.prefs.failSave=true;press(Return);
+    assert(menu.saveFailed && menu.draftWave==Pulse && menu.wave==Flow);
+    radio.prefs.failSave=false;press(Return);
+    assert(menu.wave==Pulse && menu.draftWave<0 && radio.prefs.writes==1);
+    assert(!memcmp(&config,&radio.desk.current,sizeof(config)));
+    press(Grave);press(Grave);assert(page==Home);
+    menu.wave=Flow;begin();step();assert(menu.wave==Pulse);
+    // The simulated display reacts to a quiet start, live input, and an
+    // immediate playback receipt without blocking ordinary keyboard input.
+    profiles.typeless=false;profiles.hold={110,0,0};
+    step(0,true);assert(page==Live && !meter.level);
+    audio.level[29]=42;step(0,true,55);assert(meter.level>80);
+    step();assert(page==Finishing && !audio.run && meter.level>80);
+    acknowledge();step();assert(page==Home && waveTail && !ownsKeyboard());
+    step(keyMask(A));assert(!waveTail && radio.output.keys[0]==4);step();
+    step(0,true);assert(page==Live && !meter.level);step(0,true,60);
+    step();acknowledge();step();assert(waveTail);
+    step(0,false,wave::tailMs);assert(!waveTail && page==Home);
+    step(0,true);step(keyMask(Grave),true);
+    assert(page==Notice && !waveTail && !ownsKeyboard());
+    puts("PASS waveform selection, persistence, live meter, receipt, immediate typing and cancel");
 }
 static void layerCase(){
     const auto fn=keyMask(Fn),q=keyMask(15);
@@ -456,7 +618,19 @@ static void desktopCase(){
     assert(radio.desk.state[6]==1);step();
     step(navigationChord);step();press(D);
     radio.desk.pending={1,2,"Edit"};radio.desk.news=true;step();press(Return);
-    assert(page==NewsDetail && !strcmp(desktop.recent[0].text,"Edit"));
+    assert(page==NewsDetail && !strcmp(desktop.latest().text,"Edit"));
+    desktop.push({1,1,"Read"},0x5678);
+    desktop.push({1,2,"Shell"},0x1234);
+    press(Grave);assert(page==Agents);
+    press(Return);assert(page==NewsDetail&&!desktop.log);
+    press(Down);press(Return);assert(page==NewsDetail&&desktop.log);
+    int focused=desktop.slot;
+    desktop.push({1,1,"Edit"},0x7654);
+    assert(desktop.slot==focused);
+    press(Return);assert(page==NewsDetail&&desktop.log); // never send a permission answer
+    press(Grave);assert(!desktop.log&&page==NewsDetail);
+    press(Grave);assert(page==Agents);
+    press(Return);assert(page==NewsDetail);
     waitTicks(true,50);assert(page==Live);step();acknowledge();waitTicks(false,24);
     assert(page==NewsDetail);press(Grave);press(Grave);assert(page==Partners);press(Grave);assert(page==Home);
     step(keyMask(A));radio.confirmed=true;step(keyMask(A));
@@ -480,7 +654,9 @@ static void mirrorCase(){
     auto sent=radio.views.size();
     step(0,true);assert(page==Live);
     waitTicks(true,22);step();assert(page==Finishing && sent==radio.views.size());
-    acknowledge();waitTicks(false,22);assert(page==Partners && radio.views.size()>sent);
+    acknowledge();waitTicks(false,22);
+    assert(page==Partners && waveTail && radio.views.size()==sent && !mirror.encoded);
+    waitTicks(false,12);assert(!waveTail && radio.views.size()>sent && radio.views.back()==Partners);
     sent=radio.views.size();
     radio.startBinding();switchPage(Bind);step();assert(page==Bind && radio.views.size()==sent && !mirror.encoded);
     radio.opened=true;switchPage(Pair);step();assert(page==Pair && radio.views.size()==sent);
@@ -510,8 +686,10 @@ static void upgradeCase(bool fail){
     };
     switchPage(Partners);ask();
     assert(w.reply[1]==5&&!update.active());
-    switchPage(Home);ask();
-    assert(update.state==U::Ask);
+    switchPage(Home);step(0,false,120000);
+    assert(!M5Cardputer.Display.brightness);
+    ask();
+    assert(update.state==U::Ask && M5Cardputer.Display.brightness==power::normal);
     step(0,true,500);
     assert(update.state==U::Error&&!update.store.begins&&!audio.run);
     step(0,false,2000);step();
@@ -545,7 +723,7 @@ static void airCase(){
     begin();step();
     auto &lcd=screen();auto &s=air::shared.settings;
     step(0,false,60000);assert(!air::launches);
-    step(navigationChord);step();press(Left);press(Up);
+    step(navigationChord);step();press(Left);press(Up);press(Up);
     assert(page==SystemMenu&&menu.item==ItemCount);
     press(Return);assert(page==air::pageID);
     uint8_t open[]={4,12,0,0,0};
@@ -583,7 +761,7 @@ static void airCase(){
     step(0,false,30000);assert(air::launches==1);
     step(0,false,21600000);assert(air::launches==2);
     job.stage=air::Stage::Ask;step(0,false,150);
-    assert(air::promptVisible);
+    assert(air::promptVisible && !power::sleepRequests && M5Cardputer.Display.brightness==power::normal);
     step(keyMask(Return));assert(job.cancel&&!job.approve);
     job.active=false;step();
     air::start(clockMs,true,true);
@@ -597,6 +775,9 @@ static void airCase(){
 }
 #endif
 int main(int argc,char** argv){
+    if(argc>1&&!strcmp(argv[1],"power")){powerCase();return 0;}
+    if(argc>1&&!strcmp(argv[1],"deadline")){deadlineCase();return 0;}
+    if(argc>1&&!strcmp(argv[1],"wake")){wakeCase();return 0;}
 #ifdef FOVEA_TEST_AIR
     if(argc>1&&!strcmp(argv[1],"air")){airCase();return 0;}
 #endif
@@ -631,6 +812,7 @@ int main(int argc,char** argv){
         assert(!intro.visible&&audio.run&&page==Live);
         return 0;
     }
+    if(argc>1 && !strcmp(argv[1],"wave")){waveCase();return 0;}
     if(argc>1 && !strcmp(argv[1],"mirror")){mirrorCase();return 0;}
     if(argc>1 && !strcmp(argv[1],"layers")){layerCase();return 0;}
     if(argc>1 && !strcmp(argv[1],"desk")){desktopCase();return 0;}

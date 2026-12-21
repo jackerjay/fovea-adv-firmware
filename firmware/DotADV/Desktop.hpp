@@ -1,18 +1,12 @@
 #pragma once
-#include "Desk.hpp"
+#include "AgentBoard.hpp"
 #include "FirmwareView.hpp"
 #include "Theme.hpp"
+#include "Waveform.hpp"
 namespace dot {
 enum DesktopPage { Partners=10, Agents, Layers, KeyPick, KeyEdit, NewsDetail };
-struct Desktop {
-  int pet=12,layer=0,key=15,choice=0,focus=0,count=0;
-  AgentMessage recent[6]{};
-  void push(AgentMessage m){
-    if(!m.source){count=focus=0;memset(recent,0,sizeof(recent));return;}
-    if(count<6)count++;
-    for(int i=count-1;i>0;i--)recent[i]=recent[i-1];
-    recent[0]=m;focus=0;
-  }
+struct Desktop : AgentBoard {
+  int pet=12,layer=0,key=15,choice=0;
 } desktop;
 constexpr uint16_t presets[]={inheritKey,0x806,0x819,0x81d,0x519,110,0,0x2f1,0x3f1};
 constexpr const char *presetNames[]={"Default","Cmd+C","Cmd+V","Cmd+Z","Ctrl+Opt+V","F19","Off","MO(2)","MO(3)"};
@@ -101,23 +95,6 @@ void bar(bool linked,bool mic,bool nav,bool usb,int battery,int layer,int accent
   }
   alignRight(232,3,panelBar.ink,b);
 }
-void activity(int x,int y,int tick,int state,int ink,int bg){
-  if(state==1){
-    const int ring[][2]={{0,-8},{6,-6},{8,0},{6,6},{0,8},{-6,6},{-8,0},{-6,-6}};
-    for(int j=0;j<8;j++){
-      int i=(tick+8-j)%8,alpha=100-j*11,c=0;
-      for(int k=0;k<24;k+=8)c|=((((ink>>k)&255)*alpha+((bg>>k)&255)*(100-alpha))/100)<<k;
-      box(x+ring[i][0]-2,y+ring[i][1]-2,4,4,c);
-    }
-  }else if(state==2){
-    box(x-9,y-8,18,15,ink);box(x-6,y+7,5,2,ink);box(x-6,y+9,3,2,ink);
-    label(x-3,y-4,0,bg,"?");
-  }else if(state==3)box(x-8,y-8,16,16,ink);
-  else if(state==4){
-    for(int i=0;i<6;i++)box(x-9+i,y-1+i,3,3,ink);
-    for(int i=0;i<12;i++)box(x-4+i,y+4-i,3,3,ink);
-  }else if(state==5)for(int i=-7;i<7;i++){box(x+i,y+i,3,3,ink);box(x+i,y-i-1,3,3,ink);}
-}
 // All poses use the supplied native-resolution tiles. The gaze follows the
 // brand dot. Transient reactions are timed from state changes, never from a
 // paint count, so delayed frames cannot slow down typing or the animation.
@@ -126,7 +103,60 @@ inline void sparkle(int x,int y,int radius,int color){
   box(x-radius,y,2*radius+1,1,color);box(x,y-radius,1,2*radius+1,color);
   if(radius>=3)box(x-1,y-1,3,3,color);
 }
-inline void drawBuddy(int pet,int state,const CompanionTheme &t){
+// The demo uses 110 ms ticks for companion reactions. All offsets use
+// the same 84 px crop as the compiled tile. No per-frame allocation.
+inline int pulseArc(int u,int span,int h){
+  if(u<0||u>=span)return 0;
+  return (4*h*u*(span-u)+span*span/2)/(span*span);
+}
+inline void petReaction(int pet,int state,const CompanionTheme &t,int x,int y,unsigned tick,unsigned age){
+  const bool running=state==1;
+  auto dot=[&](int u,int v,int r,int c){sparkle(x+u-5,y+v-25,r,c);};
+  if(pet==6){
+    const int phase=int(tick*(running?13:7))&255;
+    for(int i=2;i>=0;i--){
+      int u=42+wave::sine(phase+64-i*10)*35/128,v=42+wave::sine(phase-i*10)*35/128;
+      if(i)box(x+u,y+v,2,2,i==1?t.accent:t.muted);
+      else sparkle(x+u,y+v,2,t.ink);
+    }
+  }
+  if(pet==7&&running)for(int i=0;i<4;i++)
+    dot(i&1?73:20,i&2?93:40,pulseArc((tick+i*4)%16,7,3),t.accent);
+  if(pet==8||pet==11)for(int i=0;i<2;i++){
+    int step=(tick+i*9)%18,r=step<6?1:2;
+    int u=x+7+wave::sine(step*24+i*41)/64,v=y+(pet==8?20:31)-step*2;
+    if(step>14||v-r<21)continue;
+    box(u-r+1,v-r,2*r-1,1,t.accent);box(u-r+1,v+r,2*r-1,1,t.accent);
+    box(u-r,v-r+1,1,2*r-1,t.accent);box(u+r,v-r+1,1,2*r-1,t.accent);
+  }
+  if(pet==9){
+    int step=2*(tick%(running?14:24));
+    if(step<22){
+      int u=x+(state==4?27:26)+step,v=y+(state==4?59:62)-(step*7+10)/20;
+      box(u,v,2,3,0x70e9fc);box(u,v+1,1,1,0xffffff);
+    }
+    dot(73,69,pulseArc(tick%22,9,3),t.accent);
+  }
+  if(pet==10||pet==11){
+    const int blink=(tick+pet+4)%43;
+    if(blink==11||blink==12||(state==5&&age<440)){
+      constexpr int eyes[][4]={{30,53,50,51},{32,49,52,46},{29,69,59,64},{29,41,48,41}};
+      int pose=pet==10?0:(state==2||state==5)?2:(state==0||state==3)?3:1;
+      int w=pose==2?7:5,lash=pet==10?0x69362c:0x302354;
+      for(int i=0;i<4;i+=2){
+        int u=x+eyes[pose][i],v=y+eyes[pose][i+1];
+        box(u-w,v-w,2*w+1,2*w+1,pet==10?0xffe5d3:0xffe4dc);
+        box(u-w+2,v+1,2*w-3,2,lash);box(u-w,v,2,2,lash);box(u+w-1,v,2,2,lash);
+      }
+    }
+    if(pet==10)dot(77,42,pulseArc(tick%20,10,3),0xffbd57);
+  }
+  if((state==4&&age<1540)||!state){
+    dot(14,43,pulseArc(tick%16,8,3),t.accent);
+    dot(85,89,pulseArc((tick+8)%16,8,2),t.accent);
+  }
+}
+inline void drawBuddy(int pet,int state,const CompanionTheme &t,int voiceLevel=-1,bool centered=false){
   const unsigned time=motion.ms,age=time-motion.changed;
   int beat=time%(state==1?1120:3040);
   bool blink=time%4450<126 || (time%4450>320&&time%4450<408&&time%8900>4450);
@@ -135,7 +165,12 @@ inline void drawBuddy(int pet,int state,const CompanionTheme &t){
   if(age<440 && state!=3 && state!=5)lift+=startup::arc(age,440,4);
   if(state==4&&age>=440&&age<740)lift+=startup::arc(age-440,300,2);
   if(state==5&&age<420)tilt=(age/70)%2?2:-2;
-  int x=5+tilt,y=25-(lift>4?4:lift);
+  const unsigned tick=time/110;
+  if(state==2)lift+=pulseArc(int(tick%20)-8,5,2);
+  if(pet==8||pet==11)lift+=wave::sine(int(tick*16))/76;
+  if(pet==7&&state==1)lift+=pulseArc(int(tick%11)-6,4,2);
+  if(voiceLevel>=0)lift=(voiceLevel*4+127)/255;
+  int x=(centered?78:5)+tilt,y=(centered?5:25)-(lift>4?4:lift);
   if(pet==12){
     // One trip left, a glance down, then settle back on the bouncing dot.
     const int p=time%6100;
@@ -147,6 +182,10 @@ inline void drawBuddy(int pet,int state,const CompanionTheme &t){
     int dot=time%1800;
     int sunX=72+(dot<900?dot:1800-dot)/170;
     int sunY=14-(dot<900?startup::arc(dot,900,6):0);
+    if(voiceLevel>=0){
+      gaze=4;down=2+voiceLevel/90;
+      sunY=14-voiceLevel/48;
+    }
     startup::pet(x,y,sunX,sunY,blink,gaze,down);
     if(!blink&&state!=3&&state!=5){
       box(x+25,y+53,6,2,0xff9599);box(x+61,y+46,5,2,0xff9599);
@@ -158,7 +197,7 @@ inline void drawBuddy(int pet,int state,const CompanionTheme &t){
     }else if(dot>1100&&dot<1510)sparkle(x+64,y+8,2,t.accent);
   }else{
     paintTile(tiles[pet].pixels[state],[&](int col,int row,int length,int v){
-      box(x+col,y+row,length,1,rgb332(v));
+      box(x+col,y+row,length,1+(row==83&&pet>=9&&lift>0?(lift>4?4:lift):0),rgb332(v));
     });
     if(pet<6 && blink){
       // Eye positions are in the original 16 by 16 pixel grid.
@@ -170,15 +209,76 @@ inline void drawBuddy(int pet,int state,const CompanionTheme &t){
         box(eyeX,eyeY+h-1,8,1,pet==5?t.accent:0x221b30);
       }
     }
-    if(state==4||state==0){
+    if(pet>=6&&voiceLevel<0)petReaction(pet,state,t,x,y,tick,age);
+    else if(state==4||state==0){
       int pulse=time%2200;
       if(pulse<800)sparkle(x+77,y+11,pulse<400?1+pulse/120:1+(800-pulse)/120,t.accent);
     }
   }
 }
+inline void listening(int pet,const CompanionTheme &t,bool live,const wave::Frame &v){
+  const int fade=live?256:v.tail>=wave::tailMs?0:int((wave::tailMs-v.tail)*256/wave::tailMs);
+  const int level=v.level*fade/256;
+  drawBuddy(pet,0,t,level);
+  band(95,33,18,18,t.accent);
+  optionIcon(VoiceItem,98,36,selectedInk);
+  label(117,34,1,t.ink,live?ui("正在听","Listening"):ui("收尾中","Finishing"));
+  char clock[8];
+  const unsigned sec=v.elapsed/1000;
+  snprintf(clock,sizeof(clock),"%02u:%02u",sec/60%100,sec%60);
+  alignRight(231,34,t.muted,clock);
+  const int height=(2*fade+level*22)/256;
+  wave::trace(96,79,133,height,menu.wave,v.elapsed+v.tail,
+              t.light?t.ink:t.accent,t.light?t.accent:t.key);
+  startup::disc(229,79,2,t.accent);
+  label(8,116,1,t.accent,!live?ui("正在收尾","Finishing"):
+        v.g0?ui("松开 G0 结束","Release G0"):ui("松开结束","Release keys"));
+  alignRight(232,116,panelBar.ink,ui("Esc 取消","Esc Cancel"));
+}
+inline void drawReconnecting(int pet){
+  const auto &t=companionThemes[pet];
+  box(0,0,240,135,t.bg);
+  drawBuddy(pet,0,t,-1,true);
+  label(uiEnglish?72:80,91,1,t.ink,ui("重新连接中","Reconnecting"));
+  for(int i=0;i<3;++i)startup::disc(108+i*12,119,2,i==int(motion.ms/250%3)?t.emphasis:t.muted);
+}
+inline void powerChoices(const CompanionTheme &t){
+  const auto &p=menu.display;
+  const bool timeout=p.view==power::Menu::Timeout;
+  const int cursor=motion.focus(p.row*22);
+  const int count=timeout||p.saved.mode!=power::AlwaysOn?4:3;
+  const char *times[]={"30 min","60 min","120 min",ui("关闭","Off")};
+  const char *values[]={"30s / 2min","15s / 1min","",times[p.saved.timer]};
+  box(0,0,240,21,panelBar.bg);
+  label(8,2,1,t.accent,timeout?ui("深度睡眠","Deep sleep"):ui("显示与省电","Display"));
+  alignRight(232,2,panelBar.ink,timeout||p.row==3?ui("闲置时间","Idle time"):ui("变暗 / 熄屏","Dim / Off"));
+  band(4,23+cursor,230,20,t.accent);
+  for(int i=0;i<count;++i){
+    const int y=25+i*22;
+    const bool selected=i*22-cursor<11&&cursor-i*22<11;
+    const bool current=i==(timeout?int(p.saved.timer):int(p.saved.mode));
+    const int mark=selected?selectedInk:t.emphasis;
+    if(current){
+      segment(10,y+8,14,y+12,mark);segment(14,y+12,22,y+4,mark);
+    }else if(!timeout&&i==3){
+      startup::disc(15,y+8,6,mark);startup::disc(18,y+6,5,selected?t.accent:t.bg);
+      segment(222,y+4,226,y+8,mark);segment(226,y+8,222,y+12,mark);
+    }else{
+      startup::disc(16,y+8,4,selected?selectedInk:t.muted);
+      startup::disc(16,y+8,3,selected?t.accent:t.bg);
+    }
+    label(29,y,1,selected?selectedInk:t.ink,timeout?times[i]:i==3?ui("深度睡眠","Deep sleep"):powerName(i));
+    alignRight(!timeout&&i==3?214:226,y,selected?selectedInk:t.muted,
+               timeout?(current?ui("当前","Active"):""):values[i]);
+  }
+  label(8,116,1,p.error?panelBar.error:panelBar.muted,p.error?ui("保存失败","Save failed"):ui("Esc 返回","Esc Back"));
+  alignRight(232,116,panelBar.ink,ui("↑↓选 Enter确认","↑↓ Enter OK"));
+}
+#include "TaskViews.hpp"
+#include "KeyViews.hpp"
 static_assert(sizeof(companionThemes)/sizeof(*companionThemes)==sizeof(tiles)/sizeof(*tiles));
 void drawDesktop(int page,int pet,int tick,bool linked,bool mic,bool usb,int battery,int active,
-                 const Config &cfg,const char *clock){
+                 const Config &cfg,const char *clock,const wave::Frame &voice={}){
   const auto &d=desktop;
   if(page==Partners)pet=d.pet;
   const auto &palette=companionThemes[pet];
@@ -186,7 +286,10 @@ void drawDesktop(int page,int pet,int tick,bool linked,bool mic,bool usb,int bat
   const bool fovea=pet==12;
   const int fg=palette.ink,dim=palette.muted,accent=palette.emphasis;
   box(0,21,240,92,palette.bg);box(0,113,240,22,panelBar.bg);
-  bar(linked,mic,page!=Home,usb,battery,active,palette.accent);
+  const bool speaking=page==Live||page==Finishing;
+  bar(linked,mic,page!=Home&&!speaking,usb,battery,active,palette.accent);
+  if(page==SystemMenu && menu.display.view!=power::Menu::Closed){powerChoices(palette);return;}
+  if(page==SystemMenu && menu.draftWave>=0){wave::choices(palette);return;}
   if(page==SystemMenu || page==LanguageMenu){
     const bool lang=page==LanguageMenu;
     menuRows(lang,usb,linked,fg,dim,palette.accent,selectedInk,accent);
@@ -201,41 +304,29 @@ void drawDesktop(int page,int pet,int tick,bool linked,bool mic,bool usb,int bat
     alignRight(232,116,panelBar.ink,lang?ui("↑↓选 Enter存","↑↓ Enter save"):ui("↑↓选择 Enter开","↑↓ Enter open"));
     return;
   }
-  if(page==Live||page==Finishing){
-    const bool rec=page==Live;
-    const int color=rec?palette.states[5]:accent;
-    box(10,35,6,6,color);
-    label(21,34,0,color,rec?"ON AIR":"DRAIN");
-    field(168,30,2,fg,Elapsed);
-    chart(15,52,210,52,color);
-    label(10,116,1,panelBar.ink,rec?ui("松开结束      Esc 取消","Release to end   Esc cancel"):
-      ui("等待尾音播放完成","Finishing audio"));
+  if(speaking){
+    listening(pet,palette,page==Live,voice);
     return;
   }
   if(page!=Home && page<Partners){
     if(page==Settings||page==LinkInfo){
-      int dx=motion.inset();
-      field(10+dx,27,0,accent,Extra);
-      band(5+dx,42,230-dx,23,palette.accent);
-      field(12+dx,46,page==Settings?0:1,selectedInk,Primary);
+      field(10,27,0,accent,Extra);
+      band(4,42,229,23,palette.accent);
+      field(12,46,page==Settings?0:1,selectedInk,Primary);
       field(10,70,1,fg,Secondary);field(10,91,0,dim,KeyDetail);
     }else detailFields(page,fg,dim,accent);
     field(10,116,1,panelBar.ink,Footer);
     return;
   }
-  auto m=d.recent[page==NewsDetail?d.focus:0];
-  const char *bottom="",*hint="";
+  const auto &m=d.latest();
+  (void)tick;
   if(buddy){
     drawBuddy(pet,m.state,palette);
-    if(m.source){
-      int c=palette.states[m.state];
+    if(m.source||mic){
       if(fovea)stamp(panel::wordmark,96,30);
       else label(96,31,1,fg,petName(pet));
       alignRight(233,31,dim,clock);
-      activity(107,67,tick,m.state,c,palette.bg);
-      label(125,59,1,c,agentState(m.state));
-      if(m.state==1)for(int i=0;i<3;i++)box(208+8*i,70,4,4,(tick/3)%4>i?c:dim);
-      label(96,88,1,fg,m.text[0]?m.text:"Codex");
+      homeTasks(d,palette);
     }else{
       label(96,33,3,fg,clock);
       if(fovea)stamp(panel::wordmark,96,64);
@@ -251,61 +342,8 @@ void drawDesktop(int page,int pet,int tick,bool linked,bool mic,bool usb,int bat
       stamp(panel::nav1,216,117,palette.accent);
     }
     return;
-  }else if(page==Agents||page==NewsDetail){
-    if(!d.count)label(10,54,1,fg,ui("暂无 Agent 消息","No Agent events"));
-    else if(page==NewsDetail){
-      label(10,31,1,accent,m.source==1?"Codex":"Claude Code");
-      label(112,31,1,fg,agentState(m.state));label(10,70,1,fg,m.text);
-    }else{
-      int start=d.focus>2?d.focus-2:0;
-      int cursor=motion.focus((d.focus-start)*28);
-      band(5,25+cursor,230,24,palette.accent);
-      for(int i=start;i<start+3&&i<d.count;i++){
-        auto &item=d.recent[i];int y=29+(i-start)*28;
-        const bool selected=cursor-(y-29)<13&&(y-29)-cursor<13;
-        label(10,y,1,selected?selectedInk:accent,agentState(item.state));label(104,y,1,selected?selectedInk:fg,item.text[0]?item.text:"Codex");
-      }
-    }
-    bottom=page==NewsDetail?ui("Agent 监控","Agents"):ui("< Agent 监控 >","< Agents >");
-    hint=page==NewsDetail?ui("↑↓历史 Esc返回","↑↓ Log  Esc"):ui("↑↓切换 Enter看","↑↓ Enter");
-  }else{
-    char buf[80];
-    const char *layers[]={ui("基础层","Base"),"Fn","L2","L3"};
-    snprintf(buf,sizeof(buf),"L%d %s",d.layer,layers[d.layer]);
-    label(10,31,1,accent,buf);
-    if(page==Layers){
-      snprintf(buf,sizeof(buf),"%d / 4",d.layer+1);
-      alignRight(232,31,dim,buf);
-      int changed=0;
-      for(auto key:cfg.map.values[d.layer])if(key!=inheritKey)changed++;
-      snprintf(buf,sizeof(buf),ui("已改 %d 个键","%d remapped"),changed);
-      label(10,65,1,fg,changed?buf:ui("默认键位","Default keys"));
-      label(11,90,1,dim,ui("Enter 选择要修改的按键","Enter to select a key"));
-      bottom=ui("< 键盘配置 >","< Keys >");hint=ui("↑↓ 切换层","↑↓ Layer");
-    }else{
-      bool picking=page==KeyPick;
-      alignRight(232,31,dim,picking?ui("选择按键","Pick key"):ui("选择动作","Action"));
-      label(10,59,1,fg,keyLegend(d.key));label(89,59,1,dim,"→");
-      const char *out=bindingTitle(cfg,d.layer,d.key,buf,sizeof(buf));
-      label(110,59,1,fg,picking||d.choice==presetCount?out:presetNames[d.choice]);
-      if(picking){
-        for(int i=0;i<56;i++){
-          const int x=10+i%14*11,y=85+i/14*6;
-          if(i==d.key&&palette.light)box(x-1,y-1,11,6,fg);
-          box(x,y,9,4,d.key==i?palette.accent:palette.key);
-        }
-        alignRight(232,89,dim,reservedKey(d.layer,d.key)?ui("保留键","Locked"):ui("Enter改","Enter"));
-      }else{
-        char current[96];snprintf(current,sizeof(current),ui("当前为 %s","Now %s"),out);
-        label(10,89,1,dim,current);
-        snprintf(buf,sizeof(buf),"%d / %d",d.choice+1,choiceCount(cfg.map.values[d.layer][d.key]));
-        alignRight(232,89,accent,buf);
-      }
-      bottom=ui("键盘配置","Keys");
-      hint=picking?ui("方向键选键","Arrows to pick"):ui("↑↓选 Enter存","↑↓ Enter save");
-    }
   }
-  label(8,116,1,palette.accent,bottom);
-  alignRight(232,116,panelBar.ink,hint);
+  if(page==Agents||page==NewsDetail)agentPanel(d,page==NewsDetail,palette);
+  else keyboardPanel(page,d,palette,cfg);
 }
 }

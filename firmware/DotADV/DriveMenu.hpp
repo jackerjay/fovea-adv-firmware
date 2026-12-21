@@ -106,22 +106,27 @@ struct Panel {
       label(9,82,1,t.muted,note?note:ui("连接成功后保存","Saved after connection"));
       hint=ui("Esc 取消   Enter 连接","Esc cancel  Enter join");
     }else if(view==Networks){
-      auto p=entry();char title[40]{},value[48]{};
-      snprintf(title,sizeof(title),"%d / %d     %d dBm",index+1,found,int(int8_t(p[1])));
-      memcpy(value,p+2,*p);label(9,30,1,t.muted,title);
-      const int x=motion.inset()+motion.change(index);
-      band(6,52,228,27,t.accent);label(14+x,58,1,selectedInk,value);
+      MenuList list(index,found,t.accent);
+      const auto *p=names;
+      for(int i=0;i<found;++i,p+=2+*p){
+        if(!list.visible(i))continue;
+        const int y=list.y(i),ink=list.active(i)?selectedInk:t.ink;
+        char value[33]{},strength[12];
+        memcpy(value,p+2,*p);
+        snprintf(strength,sizeof(strength),"%d dBm",int(int8_t(p[1])));
+        label(11,y,1,ink,value);
+        alignRight(228,y,list.active(i)?selectedInk:t.muted,strength);
+      }
     }else{
       const char *names[]={ui("扫描附近网络","Scan networks"),ui("连接已保存网络","Join saved network"),
         ui("断开连接","Disconnect"),ui("忘记网络","Forget network")};
-      label(9,30,1,t.muted,note?note:address[0]?ui("已连接","Connected"):ui("网络设置","Network"));
-      const int x=motion.inset()+motion.change(row);
-      band(6,52,228,27,t.accent);
-      optionIcon(ItemCount+1,14,60,selectedInk);
-      label(33+x,58,1,selectedInk,names[row]);
-      for(int i=0;i<4;++i)box(10+i*20,94,16,2,t.key);
-      box(10+motion.focus(20*row),92,16,4,t.accent);
-      char n[8];snprintf(n,sizeof(n),"%d/4",row+1);label(202,88,1,t.muted,n);
+      MenuList list(row,4,t.accent);
+      for(int i=0;i<4;++i){
+        int y=list.y(i),ink=list.active(i)?selectedInk:t.ink;
+        optionIcon(WifiItem,10,y+2,ink);
+        label(29,y,1,ink,names[i]);arrowHead(222,y+8,ink);
+      }
+      if(note)hint=note;
     }
     label(9,116,1,panelBar.ink,hint);
   }

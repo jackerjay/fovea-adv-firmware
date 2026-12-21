@@ -39,12 +39,13 @@ struct Desk {
   uint16_t offset=0;
   bool waiting=false;
   AgentMessage pending;
+  uint32_t pendingTask=0,pendingAt=0;
   bool news=false;
   Viewer viewer;
   ClockSample clock;
   void reset(){
     viewer={};
-    offset=0;tx=serial=0;waiting=false;pending={};news=true;
+    offset=0;tx=serial=0;waiting=false;pending={};pendingTask=pendingAt=0;news=true;
     memset(result,0,sizeof(result));
   }
   void answer(uint8_t status){
@@ -58,9 +59,13 @@ struct Desk {
     uint32_t id=get32(p+1);
     if(p[0]==4 && n==5){viewer={id,now,usb};return;}
     if(p[0]==5){clock.receive(p,n,now);return;}
-    if(p[0]==3 && n>=7 && n<=90 && p[5]<=2 && p[6]<=5){
+    const bool task=p[0]==6;
+    const size_t header=task?11:7;
+    if((task||p[0]==3)&&n>=header&&n<=90&&p[5]<=(task?3:2)&&p[6]<=5){
+      if(task&&(!p[5]||!p[6]||!get32(p+7)))return;
+      pendingTask=task?get32(p+7):0;pendingAt=id;
       pending={};pending.source=p[5];pending.state=p[6];
-      if(n>7)memcpy(pending.text,p+7,n-7);
+      if(n>header)memcpy(pending.text,p+header,n-header);
       news=true;return;
     }
     if(!id||waiting)return;

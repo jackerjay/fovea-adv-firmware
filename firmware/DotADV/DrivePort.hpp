@@ -80,6 +80,25 @@ struct Manager {
   uint8_t request[199]{},reply[464]{},localIn[100]{},localOut[640]{};
   size_t length=0,count=0,localLen=0,localCount=0;
   TaskHandle_t worker=nullptr;
+  // Only the worker knows when the last file has been closed. Hand off
+  // ownership between requests, never in a mount, copy or Wi-Fi transaction.
+  bool restore=false; // set before starting the worker on an EXT0 wake only
+  std::atomic<int> parking{0}; // running, requested, parked
+  void resumeWork(){if(parking.load())parking=0;}
+  bool acknowledgePark(){
+    if(parking!=1||files.open()||usb.load()||local.load()||restore)return false;
+    // Do not truncate an in-flight fragmented USB request/reply.
+    if(!lan&&wire&&(wire->rx||wire->offset<wire->tx)&&millis()-touched<=6000)return false;
+    int expected=1;
+    return parking.compare_exchange_strong(expected,2);
+  }
+  bool park(){
+    if(!worker)return true;
+    if(usb.load()||local.load()){resumeWork();return false;}
+    int expected=0;
+    if(parking.compare_exchange_strong(expected,1))xTaskNotifyGive(worker);
+    return parking.load()==2;
+  }
   Remote *wire=nullptr;
   Files<Disk> files;
   WiFiServer server{port,1};
@@ -119,6 +138,12 @@ struct Manager {
       }
     }
     return true;
+  }
+  void restoreLink(){
+    const auto &s=air::shared.settings;
+    if(worker||!s.valid()||!s.ssid[0]||strlen(s.pass)<8)return;
+    restore=true;busy=true;
+    if(!start()){restore=false;busy=false;}
   }
   bool submit(const uint8_t *p,size_t n){
     if(!n||n>sizeof(request)||usb.load()||!start())return false;
@@ -310,6 +335,14 @@ struct Manager {
     received=millis();
   }
   void step(){
+    if(restore){
+      restore=false;
+      // Same one-shot join as the device menu, never persist or retry here.
+      auto s=air::shared.settings;
+      network(Rejoin,nullptr,0,s,true);
+      card::wipe(&s,sizeof(s));
+      return;
+    }
     if(current!=epoch.load()){
       closeClient();files.token=0;
       std::lock_guard<std::mutex> lock(auth);
@@ -342,12 +375,16 @@ struct Manager {
     auto &q=*static_cast<Manager*>(ptr);
     for(;;){
       ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(8));
+      if(q.acknowledgePark()){
+        while(q.parking==2)ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(8));
+        continue;
+      }
       q.busy=true;
 #ifndef FOVEA_TEST_DRIVE
       // The Wi-Fi menu can stay open while remote file requests are paused.
       q.pollClock();
 #endif
-      if(q.permitted||q.local.load()==1||q.usb.load()==1||q.files.open()||q.lan||
+      if(q.restore||q.permitted||q.local.load()==1||q.usb.load()==1||q.files.open()||q.lan||
          q.current!=q.epoch.load()||q.serial!=q.usbEpoch.load())q.step();
       q.busy=q.files.open();
     }

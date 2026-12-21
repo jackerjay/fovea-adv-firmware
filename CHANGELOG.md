@@ -4,6 +4,28 @@
 
 The version describes the feature set. The device compares build numbers when installing signed updates. Earlier development builds are included here for reference.
 
+## 0.4.14 · Build 2026122107
+
+- See how many tasks are running or waiting on your companion screen. Press **Fn + Enter**, then **Right** to browse agents. Press **Enter** to open a task list, then again for recent activity. Press **Esc** to go back one level.
+- Move between rows, keys and menus with a consistent highlight. Claude Code now uses the orange starburst in both icon sizes.
+- Use Mac build 56 or later for task grouping. Codex is the supported live source. Respond to requests in Codex.
+- USB upgrade, Codex navigation and motion were checked on device with build **2026122106**. Build **2026122107** uses the same firmware code with a distinct build number for GitHub Actions.
+- [Controls and verification in Chinese](firmware/notes/0.4.14.md)
+
+## 0.4.13 · Local build 2026122104
+
+- Choose Balanced, Saver or Always on in Settings → Display. Balanced dims after 30 seconds and turns off the backlight after two minutes. Typing or holding G0 wakes the display immediately.
+- Set deep sleep to 30, 60 or 120 minutes, or turn it off. The default is 60 minutes. Always on suspends the timer.
+- Deep sleep disconnects the device. Press and release G0 to reconnect. Wait for voice to be ready before holding G0 to dictate. A previously connected Wi-Fi network gets one background reconnection attempt.
+- [Controls and offline verification in Chinese](firmware/notes/0.4.13.md)
+
+## 0.4.12 · Local build 2026122103
+
+- Hold G0 to see your companion and a pair of thin lines respond to the microphone level. The colors follow the current theme.
+- Choose Flow, Pulse or Thin bars in Settings → Waveform. Enter saves the preference on the device. Esc cancels the change.
+- The waveform settles after release without delaying the next keystroke. Screen sharing stays paused through the last recording frame.
+- [Waveform controls and verification in Chinese](firmware/notes/0.4.12.md)
+
 ## 0.4.11 · Build 2026122102
 
 - Keep the companion clock running when the Mac disconnects. Mac build 53 or later sends UTC and the local offset. Older senders can still set the time of day.

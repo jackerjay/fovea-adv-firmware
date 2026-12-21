@@ -5,6 +5,7 @@
 #include "Desktop.hpp"
 #include "AirRunner.hpp"
 #include "DriveMenu.hpp"
+#include "PowerPort.hpp"
 #if __has_include(<CompactFontData.hpp>)
 #include "CompactFont.hpp"
 #endif
@@ -18,6 +19,8 @@ Radio radio;
 SystemRTC systemRTC;
 DeviceClock panelClock;
 Capture audio;
+wave::Meter meter;
+bool waveTail=false;
 USBHIDKeyboard cable;
 Keyboard keyboard;
 Report sent;
@@ -42,6 +45,7 @@ M5Canvas canvas(&M5Cardputer.Display);
 ScrollRows scrolling;
 Mirror mirror;
 startup::Intro intro;
+power::Idle idlePower;
 #ifdef FOVEA_DIRECT
 bool bootCheck=false,updated=false;
 uint32_t otaSession=0;
@@ -127,16 +131,56 @@ extern "C" void field(int x,int y,int font,int c,int id){
   }
   label(x,y,font,c,s);
 }
+void setLight(power::Stage next){
+  if(next==idlePower.stage)return;
+  idlePower.stage=next;
+  const bool dark=next==power::Stage::Off;
+  M5Cardputer.Display.setBrightness(dark?0:next==power::Stage::Dim?power::dimmed:power::normal);
+  drawNow=true;
+  mirror.stop();
+  if(dark&&buffered){
+    // Replace stale pixels for an authenticated viewer, without an LCD transfer.
+    scrolling.begin();box(0,0,240,135,panelBar.bg);
+    label(uiEnglish?76:80,59,1,panelBar.muted,ui("屏幕已熄灭","Display off"));
+  }
+}
 void paint(){
+  if(idlePower.stage==power::Stage::Off)return;
+  // A quick playback receipt may precede the end of the animation. Never
+  // keep a key down or the microphone open for the sake of the display.
+  const unsigned at=millis();
+  if(waveTail && (at-finished>=wave::tailMs || held || hadG0 || page!=resumePage)){
+    waveTail=false;drawNow=true;
+  }
   if(intro.dismiss(now,held||hadG0||page!=Home))drawNow=true;
 #ifdef FOVEA_DIRECT
   if(updated&&(held||hadG0||page!=Home||now-intro.start>=startup::duration+800)){
     updated=false;drawNow=true;
   }
 #endif
-  motion.begin(now,page,theme,desktop.recent[0].state);
+  const int view=waveTail?Finishing:page;
+  int sub=0,depth=0;
+  if(view==NewsDetail){
+    sub=desktop.log?1+desktop.event*2+desktop.part:0;
+    depth=desktop.log?2:1;
+  }else if(view==Partners)sub=theme;
+  else if(view==KeyPick||view==KeyEdit)depth=view==KeyEdit?2:1;
+  else if(view==SystemMenu){
+    sub=menu.draftWave>=0?3:int(menu.display.view);
+    depth=sub==3?1:sub;
+  }else if(view==Settings||view==LinkInfo||view==LanguageMenu)depth=1;
+#ifdef FOVEA_AIR
+  else if(view==air::pageID){sub=air::panel.editing;depth=1+sub;}
+#ifdef FOVEA_DRIVE
+  else if(view==drive::pageID){sub=int(drive::panel.view);depth=1+sub;}
+#endif
+#endif
+  motion.begin(now,view,theme,desktop.latest().state,sub,depth);
+  desktop.zone=panelClock.zone;
   const bool buddy=page==Home||page==Partners;
-  const unsigned cadence=audio.run?70U:intro.visible?40U:motion.moving(now)?24U:buddy?60U:110U;
+  const bool animate=view==Live || (view==Finishing && at-finished<wave::tailMs)
+                     || (view==SystemMenu && menu.draftWave>=0);
+  const unsigned cadence=animate?(buffered?42U:70U):intro.visible?40U:motion.moving(now)?24U:buddy?60U:110U;
   if(!drawNow && now-lastPaint<cadence)return;
   match=radio.inspect();
   bool micReady=hasBridge && (!profiles.current().active() || shortcuts());
@@ -155,16 +199,33 @@ void paint(){
   if(air::display(page))air::draw(theme,now);
   else
 #endif
-  if(intro.visible)startup::draw(now-intro.start);
+  if(idlePower.reconnecting&&page==Home)drawReconnecting(theme);
+  else if(intro.visible)startup::draw(now-intro.start);
   else{
     char clock[6]="--:--";
     if((page==Home||page==Partners)&&panelClock.valid()){
       unsigned seconds=panelClock.seconds;
       snprintf(clock,sizeof(clock),"%02u:%02u",seconds/3600%24,seconds/60%60);
     }
-    drawDesktop(page,theme,now/110,linked,micReady,usb,battery,keyboard.active,radio.desk.current,clock);
+    wave::Frame voice;
+    if(view==Live || view==Finishing){
+      if(view==Live){
+        int peak=0;
+        for(int i=27;i<30;i++)if(audio.level[i]>peak)peak=audio.level[i];
+        meter.sample(at,peak);
+      }
+      voice={(view==Live?at:finished)-audio.started,view==Live?0U:at-finished,meter.level,voiceFromG0};
+    }
+    drawDesktop(view,theme,now/110,linked,micReady,usb,battery,keyboard.active,radio.desk.current,clock,voice);
   }
-  if(buffered)canvas.pushSprite(0,0);
+  if(buffered){
+    bool slide=view>=SystemMenu||view==Settings||view==LinkInfo;
+#ifdef FOVEA_DIRECT
+    slide=slide&&!update.active()&&!bootCheck&&!updated;
+#endif
+    if(slide&&!intro.visible)motion.present(static_cast<uint8_t*>(canvas.getBuffer()));
+    canvas.pushSprite(0,0);
+  }
   shownCandidate=page==Bind && match.pending;
   drawNow=false;lastPaint=now;
 }
@@ -175,6 +236,11 @@ bool route(Report r,bool force=false){
   sent=r;return true;
 }
 void switchPage(int to){
+  waveTail=false;
+  if(to!=NewsDetail&&to!=Live&&to!=Finishing)desktop.log=false;
+  if(to!=SystemMenu && to!=Live && to!=Finishing){
+    menu.draftWave=-1;menu.display.view=power::Menu::Closed;
+  }
   scrolling.begin(); // invalidate the previous view even if its last line matches
   page=to;drawNow=true;ignore|=held;keyboard={};shownCandidate=false;
 }
@@ -242,6 +308,7 @@ void startSession(bool fromG0){
     holdingHotkey=true;
   }
   resumePage=page==Notice?Home:page;
+  meter={audio.started,0};
   voiceFromG0=fromG0;switchPage(Live);
 }
 void releaseSession(){
@@ -297,24 +364,54 @@ void deviceAction(int action){
 }
 void menuAction(Mask hit){
   if(held==navigationChord && (hit&keyMask(Return))){switchPage(Home);return;}
+  const bool choosingWave=page==SystemMenu && menu.draftWave>=0;
+  const bool choosingDisplay=page==SystemMenu && menu.display.view!=power::Menu::Closed;
   if(hit&keyMask(Grave)){
+    if(page==NewsDetail&&desktop.log){desktop.log=false;desktop.event=desktop.part=0;drawNow=true;return;}
+    if(choosingDisplay){menu.display.back();motion.fresh=true;drawNow=true;return;}
+    if(choosingWave){menu.draftWave=-1;motion.fresh=true;drawNow=true;return;}
     switchPage(page==LanguageMenu?SystemMenu:page==NewsDetail?Agents:
                page==KeyEdit?KeyPick:page==KeyPick?Layers:page==Partners?Home:Partners);return;
   }
   if((held&modKeys)&&page!=KeyPick)return;
   int direction=(hit&(keyMask(Up)|keyMask(W)))?-1:(hit&(keyMask(Down)|keyMask(S)))?1:0;
   bool enter=held==keyMask(Return) && hit==held;
+  if(choosingDisplay){
+    if(direction)menu.display.move(direction);
+    if(enter){
+      menu.display.enter(radio.prefs,radio.storageOK);
+      motion.fresh=true;
+    }
+    if(direction||enter)drawNow=true;
+    return;
+  }
+  if(choosingWave){
+    if(direction){
+      menu.draftWave=(menu.draftWave+direction+WaveCount)%WaveCount;
+      menu.saveFailed=false;
+    }
+    if(enter){
+      if(menu.wave!=menu.draftWave){
+        if(!radio.storageOK || radio.prefs.putUChar("voiceWave",menu.draftWave)!=1){
+          menu.saveFailed=true;return;
+        }
+        menu.wave=menu.draftWave;
+      }
+      menu.draftWave=-1;motion.fresh=true;drawNow=true;
+    }
+    return;
+  }
   int horizontal=hit&(keyMask(Left)|keyMask(A))?-1:hit&(keyMask(Right)|keyMask(D))?1:0;
   if(horizontal && (page==SystemMenu||page==Partners||page==Agents||page==Layers)){
     int pages[]={Partners,Agents,Layers,SystemMenu};
     int idx=page==SystemMenu?3:page-int(Partners);
     int dest=pages[(idx+horizontal+4)%4];desktop.pet=theme;
-    switchPage(dest);return;
+    motion.direction=horizontal;switchPage(dest);return;
   }
   auto &d=desktop;
   if(page==Partners){
     if(direction){
-      theme=d.pet=(d.pet+13+direction)%13;
+      motion.direction=direction;theme=d.pet=(d.pet+13+direction)%13;
       changedPet=theme!=radio.desk.current.pet;chosenAt=now;drawNow=true;
     }
     if(enter)switchPage(Agents);
@@ -322,8 +419,14 @@ void menuAction(Mask hit){
   }
   if(page==Agents||page==NewsDetail){
     if(d.count){
-      d.focus=(d.focus+d.count+direction)%d.count;
-      if(enter)switchPage(page==Agents?NewsDetail:Agents);
+      if(direction){if(page==NewsDetail&&d.log)motion.direction=direction;d.move(page==NewsDetail,direction);}
+      if(page==NewsDetail&&d.log&&horizontal){
+        const auto &entry=d.slots[d.slot].items[d.event].message;
+        if(MessageLines(entry.text).count>2){d.part^=1;motion.direction=horizontal;}
+      }
+      if(enter&&page==Agents){d.slot=-1;d.move(true,0);switchPage(NewsDetail);}
+      else if(enter&&!d.log){d.event=d.part=0;d.log=true;}
+      drawNow=true;
     }
     return;
   }
@@ -338,13 +441,16 @@ void menuAction(Mask hit){
         d.choice=presetIndex(radio.desk.current.map.values[d.layer][d.key]);
         switchPage(KeyEdit);
       }
-    }else if(direction||horizontal)d.key=(d.key+56+direction*14+horizontal)%56;
+    }else if(direction)d.key=(d.key+56+direction*14)%56;
+    else if(horizontal)d.key=d.key/14*14+(d.key%14+horizontal+14)%14;
     else for(int i=0;i<56;i++)if(hit==keyMask(i))d.key=i;
     return;
   }
   if(page==KeyEdit){
     uint16_t original=radio.desk.current.map.values[d.layer][d.key];
-    int n=choiceCount(original);d.choice=(d.choice+n+direction)%n;
+    int n=choiceCount(original);
+    if(direction)do{d.choice=(d.choice+n+direction)%n;}while(unavailablePreset(d.layer,d.choice));
+    if(unavailablePreset(d.layer,d.choice))return;
     if(enter){
       if(d.choice>=presetCount||presets[d.choice]==original){switchPage(KeyPick);return;}
       Config next=radio.desk.current;next.map.values[d.layer][d.key]=presets[d.choice];
@@ -368,12 +474,17 @@ void menuAction(Mask hit){
   }
   if(direction)menu.item=(menu.item+direction+menu.count())%menu.count();
   if(!enter)return;
+  if(menu.item==menu.displayItem()){
+    menu.display.open();motion.fresh=true;drawNow=true;return;
+  }
   switch(menu.item){
     case VoiceItem:editing=profiles;returnToMenu=true;switchPage(Settings);break;
     case LinkItem:returnToMenu=true;switchPage(LinkInfo);break;
     case LanguageItem:
       menu.draftEnglish=uiEnglish;menu.saveFailed=false;switchPage(LanguageMenu);break;
     case TypingItem:switchPage(Home);break;
+    case WaveItem:
+      menu.draftWave=menu.wave;menu.saveFailed=false;motion.fresh=true;drawNow=true;break;
 #ifdef FOVEA_AIR
 #ifdef FOVEA_DRIVE
     case ItemCount+1:drive::manager.pause();drive::panel.begin();switchPage(drive::pageID);break;
@@ -422,6 +533,7 @@ void act(Mask hit,bool g0){
     }
     if(tapStage==TapDone || (drained && tapStage==TapIdle)){
       releaseHotkey();switchPage(resumePage);
+      waveTail=millis()-finished<wave::tailMs;
     }
     return;
   }
@@ -495,7 +607,7 @@ void updateDesk(bool g0){
     Radio::Guard guard(radio.lock);
     auto &d=radio.desk;
     if(idle && d.clock.pending){sample=d.clock;d.clock.pending=false;}
-    if(d.news){desktop.push(d.pending);d.news=false;drawNow=true;}
+    if(d.news){desktop.push(d.pending,d.pendingTask,d.pendingAt);d.news=false;drawNow=true;}
     if(d.commit(radio.prefs,idle&&!changedPet&&(page==Home||page==Partners)&&radio.storageOK,now))loadConfig();
   }
   unsigned previousMinute=panelClock.seconds/60;
@@ -556,6 +668,7 @@ void publishStatus(){
   }
 }
 void begin(){
+  const bool fromSleep=power::resume();
 #ifdef FOVEA_DIRECT
   bootCheck=needsBootCheck();
 #endif
@@ -570,10 +683,15 @@ void begin(){
 #endif
     M5Cardputer.Display.drawString("DOT requires Cardputer ADV",4,14);while(true)delay(1000);
   }
-  M5Cardputer.Speaker.end();audio.init();M5Cardputer.Display.setBrightness(148);
+  M5Cardputer.Speaker.end();audio.init();M5Cardputer.Display.setBrightness(power::normal);
   USB.productName("Fovea ADV");cable.begin();radio.wire.init();USB.begin();radio.init();
   if(radio.storageOK)panelClock.load(radio.prefs);
   uiEnglish=radio.storageOK && radio.prefs.getBool("uiEnglish",false);
+  menu.wave=radio.storageOK?radio.prefs.getUChar("voiceWave",Flow):Flow;
+  if(menu.wave>=WaveCount)menu.wave=Flow;
+  menu.display={};
+  if(radio.storageOK)menu.display.saved=power::Policy::decode(
+    radio.prefs.getUChar("dispPower",power::Policy{}.packed()));
   if(radio.storageOK)profiles=VoiceProfiles::load(radio.prefs.getULong64("micModes",0),
                                                  radio.prefs.getUInt("mic",0));
   radio.desk.load(radio.prefs,profiles);loadConfig();
@@ -587,8 +705,13 @@ void begin(){
   menu.wireless=true;air::load();
   air::lastActivity=millis();
   if(!bootCheck)air::bootOK();
+#ifdef FOVEA_DRIVE
+  if(fromSleep&&!bootCheck&&power::wifiWasUp)drive::manager.restoreLink();
+#endif
 #endif
   intro.begin(millis());
+  idlePower.begin(millis(),fromSleep);
+  if(fromSleep)intro.visible=false;
 }
 void mirrorScreen(){
 #ifdef FOVEA_DRIVE
@@ -597,7 +720,7 @@ void mirrorScreen(){
 #ifdef FOVEA_AIR
   if(page==air::pageID||air::display(page)){mirror.stop();return;}
 #endif
-  if(!buffered||audio.run||page==Finishing||ownsKeyboard()||page==Pair||page==Bind){
+  if(!buffered||audio.run||page==Finishing||waveTail||ownsKeyboard()||page==Pair||page==Bind){
     mirror.stop();return;
   }
   int available=0;
@@ -653,6 +776,10 @@ bool updateTick(bool g0){
   }
   if(before!=update.state)drawNow=true;
   if(active||update.active()){
+    idlePower.last=now;setLight(power::Stage::Bright);
+#ifdef FOVEA_DRIVE
+    drive::manager.resumeWork();
+#endif
     intro.visible=updated=false;ignore|=held;previous=held;hadG0=g0;
     mirror.stop();paint();delay(1);return true;
   }
@@ -740,11 +867,65 @@ bool wirelessTick(bool g0){
   return false;
 }
 #endif
+// Called only at the sleep deadline. Check again under the same lock as
+// configuration writes. Never wait for the file worker or BLE while locked.
+bool canSuspend(){
+  Radio::Guard guard(radio.lock);
+  const auto &d=radio.desk;
+  if(d.waiting||(d.offset&&now-d.since<=10000))return false;
+#ifdef FOVEA_DIRECT
+  if(bootCheck||update.active()||radio.wire.upgradeSize)return false;
+#endif
+#ifdef FOVEA_AIR
+  if(air::shared.running())return false;
+#endif
+#if defined(ARDUINO) || defined(FOVEA_TEST_AIR)
+  if(radio.wire.copies.copying())return false;
+#endif
+#ifdef FOVEA_DRIVE
+  if(!drive::manager.park())return false;
+#endif
+  radio.suspending=power::arm();
+  return true;
+}
+void managePower(bool raw){
+  using power::Stage;
+  bool keep=held||raw||idlePower.consumeG0||audio.run||ownsKeyboard()||waveTail||
+    page==Live||page==Finishing||page==Pair||page==Bind||radio.pairing();
+#ifdef FOVEA_AIR
+  keep=keep||(air::shared.running()&&air::shared.stage.load()>=air::Stage::Ask);
+#endif
+#ifdef FOVEA_DRIVE
+  keep=keep||(page==drive::pageID&&drive::panel.view==drive::Panel::Confirm);
+#endif
+  auto next=idlePower.poll(menu.display.saved,now,keep,changedPet||!(sent==Report{}));
+  if(next==Stage::Sleep){
+    setLight(Stage::Off);
+    if(!canSuspend())return;
+    if(!radio.suspending){
+      idlePower.last=now;setLight(Stage::Bright);
+      info(ui("唤醒设置失败","Wake setup failed"));
+    }else{
+#ifdef FOVEA_DRIVE
+      auto &files=drive::manager;
+      power::wifiWasUp=files.worker&&WiFi.status()==WL_CONNECTED;
+      if(files.worker){files.closeClient();files.disconnect();}
+#endif
+      power::sleep();
+      return;
+    }
+  }else setLight(next);
+#ifdef FOVEA_DRIVE
+  drive::manager.resumeWork();
+#endif
+}
 void tick(){
   M5Cardputer.update();now=millis();held=0;
   for(auto p:M5Cardputer.Keyboard.keyList())if(p.x>=0&&p.y>=0&&p.x<14&&p.y<4)held|=keyMask(p.y*14+p.x);
-  bool g0=M5Cardputer.BtnA.isPressed();
-  updateDesk(g0);
+  const bool rawG0=M5Cardputer.BtnA.isPressed();
+  bool g0=idlePower.trigger(rawG0,now);
+  if(rawG0||held||previous||hadG0)idlePower.last=now;
+  updateDesk(rawG0);
 #ifdef FOVEA_DIRECT
   if(updateTick(g0))return;
 #endif
@@ -761,6 +942,15 @@ void tick(){
     }
   }
   hasBridge=radio.ready();
+  if(idlePower.reconnecting){
+    bool ready=hasBridge&&(!profiles.current().active()||shortcuts());
+    // A second press before the bridge is ready must not start recording
+    // later in the middle of the hold. Keyboard navigation stays available.
+    if(rawG0&&!ready){idlePower.consumeG0=true;idlePower.released=now;g0=false;}
+    if((ready&&!idlePower.consumeG0)||held||page!=Home||now-idlePower.woke>=12000){
+      idlePower.reconnecting=false;drawNow=true;
+    }
+  }
   ignore&=held;
   if(held!=previous)drawNow=true;
   if(now-lastCheck>=500){
@@ -775,7 +965,7 @@ void tick(){
 #ifdef FOVEA_AIR
   if(wirelessTick(g0)){
     previous=held;hadG0=g0;
-    publishStatus();paint();mirror.stop();delay(2);return;
+    managePower(rawG0);publishStatus();paint();mirror.stop();delay(2);return;
   }
 #endif
   act(held&~previous&~ignore,g0);
@@ -787,7 +977,7 @@ void tick(){
     if(linked)route(next);
     if(keyboard.action)deviceAction(keyboard.action);
   }
-  publishStatus();
+  managePower(rawG0);publishStatus();
   paint();mirrorScreen();delay(2);
 }
 }

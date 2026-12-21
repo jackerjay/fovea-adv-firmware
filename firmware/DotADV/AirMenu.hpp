@@ -115,11 +115,38 @@ struct Panel {
     background(t);
     const char *names[]={ui("更新方式","Update mode"),ui("网络名称","Network name"),ui("密码","Password"),
       ui("更新源","Server"),ui("检查更新","Check now"),ui("忘记网络","Forget network")};
-    const int x=motion.inset()+motion.change(row);
-    band(6,24,228,22,t.accent);
-    label(14+x,27,1,selectedInk,names[row]);
-    for(int i=0;i<Entries;++i)box(164+i*10,34,7,2,t.key);
-    box(164+motion.focus(10*int(row)),32,7,5,selectedInk);
+    if(!editing){
+      MenuList list(row,Entries,t.accent);
+      for(int i=0;i<Entries;i++)if(list.visible(i)){
+        int y=list.y(i),ink=list.active(i)?selectedInk:t.ink;
+        label(10,y,1,ink,names[i]);
+        const char *value=i==Strategy?(s.mode==Mode::Off?ui("关闭","Off"):s.mode==Mode::Ask?ui("询问","Ask"):ui("自动","Auto")):i==Network&&*s.ssid?ui("已设置","Saved"):
+          i==Password&&*s.pass?"********":i==Origin&&*s.origin?ui("已设置","Saved"):"";
+        alignRight(214,y,list.active(i)?selectedInk:t.muted,value);arrowHead(222,y+8,ink);
+      }
+      if(row==Run)label(8,116,1,panelBar.ink,statusName(last));
+      else{
+        label(8,116,1,t.accent,ui("Esc 返回","Esc Back"));
+        alignRight(232,116,panelBar.ink,ui("↑↓选 Enter开","↑↓ Enter"));
+      }
+      return;
+    }
+    if(row==Strategy){
+      MenuList list(int(choice),3,t.accent);
+      for(int i=0;i<3;i++){
+        const int y=list.y(i),ink=list.active(i)?selectedInk:t.ink;
+        if(int(s.mode)==i){
+          segment(10,y+8,14,y+12,ink);segment(14,y+12,22,y+4,ink);
+        }
+        label(29,y,1,ink,modeName(Mode(i)));
+      }
+      label(9,91,1,error?t.states[5]:t.muted,error?ui("请检查输入或设置","Check settings"):
+        s.complete()?ui("需可写 SD 卡","Writable SD required"):ui("先填网络、密码和更新源","Set network and server"));
+      label(8,116,1,t.accent,ui("Esc 取消","Esc Cancel"));
+      alignRight(232,116,panelBar.ink,ui("↑↓选 Enter存","↑↓ Enter save"));
+      return;
+    }
+    band(4,23,229,20,t.accent);label(10,25,1,selectedInk,names[row]);
     char value[48];
     const char *hint=ui("上下选择","Up/down to select");
     const char *detail=nullptr;

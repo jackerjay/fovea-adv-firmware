@@ -51,7 +51,9 @@ void esp_fill_random(uint8_t *p,int n){arc4random_buf(p,n);}
 uint32_t millis(){static uint32_t stamp=0;return ++stamp;}
 void delay(int){}
 using TaskHandle_t=void*;
-int xTaskCreate(void(*)(void*),const char*,int,void*,int,void**){return 0;}
+int xTaskCreate(void(*)(void*),const char*,int,void *ptr,int,void **worker){
+  *worker=ptr;return pdPASS;
+}
 void xTaskNotifyGive(void*){}
 void ulTaskNotifyTake(int,int){}
 int pdMS_TO_TICKS(int n){return n;}
@@ -109,6 +111,38 @@ extern "C" int activeKey(int){return 0;}
 extern "C" int amplitude(int){return 0;}
 extern "C" void field(int,int,int,int,int){}
 extern "C" void label(int,int,int,int,const char *s){display+=s;}
+static void suspendTest(){
+  using namespace dot;
+  drive::Manager m;
+  assert(m.park()); // no worker yet
+  m.restoreLink();assert(!m.worker); // no saved network
+  auto original=air::shared.settings;
+  strcpy(air::shared.settings.ssid,"Test");
+  strcpy(air::shared.settings.pass,"example1");
+  WiFi.joined=false;
+  m.restoreLink();
+  assert(m.worker&&m.busy&&m.restore);
+  assert(!m.park()&&!m.acknowledgePark());
+  m.step();assert(WiFi.joined&&!m.restore);
+  assert(m.acknowledgePark()&&m.park());
+  m.resumeWork();assert(!m.acknowledgePark());
+  m.files.fd=99;assert(!m.park()&&!m.acknowledgePark());
+  m.files.fd=-1;
+  m.wire->rx=42;m.touched=millis();
+  assert(!m.acknowledgePark());
+  m.wire->rx=0;m.usb=1;
+  assert(!m.acknowledgePark()&&!m.park());
+  m.usb=0;m.local=2;assert(!m.park());
+  m.local=0;assert(!m.park()&&m.acknowledgePark()&&m.park());
+  m.resumeWork();delete m.wire;
+  drive::Manager offline;
+  strcpy(air::shared.settings.pass,"unavailable");
+  offline.restoreLink();offline.step();
+  assert(!WiFi.joined&&!offline.restore&&!strcmp(air::shared.settings.pass,"unavailable"));
+  assert(!offline.park()&&offline.acknowledgePark());
+  delete offline.wire;
+  WiFi.joined=true;air::shared.settings=original;
+}
 static void panelTest(){
   using namespace dot;
   auto &m=drive::manager;
@@ -127,7 +161,7 @@ static void panelTest(){
   assert(press(Grave));m.worker=nullptr;
 }
 int main(int argc,char **argv){
-  assert(argc==3);
+  assert(argc==3);suspendTest();
   dot::card::Volume::root=argv[1];
   auto &d=dot::drive::manager;
   d.files.disk.root=argv[1];

@@ -1,5 +1,6 @@
 #pragma once
 #include "Motion.hpp"
+#include "DisplayPower.hpp"
 // Identical drawing code is compiled for ESP32-S3 and the in-browser preview.
 // The host provides primitives. Font 0 is 6x8 ASCII, 1 is 16px CJK, 2 is 2x ASCII.
 namespace dot {
@@ -7,11 +8,21 @@ inline bool uiEnglish=false;
 inline const char *ui(const char *zh,const char *en){return uiEnglish?en:zh;}
 enum Page { Home, Live, Finishing, Settings, LinkInfo, Bind, Pair, Notice, SystemMenu, LanguageMenu };
 enum Text { Primary, Secondary, Footer, Elapsed, Battery, Extra, Identity, Hint, Voice, KeyDetail, MicMode };
-enum MenuItem { VoiceItem, LinkItem, LanguageItem, TypingItem, ItemCount };
+enum MenuItem { VoiceItem, LinkItem, LanguageItem, TypingItem, WaveItem, ItemCount, WifiItem, DisplayItem };
+enum WaveStyle { Flow, Pulse, ThinBars, WaveCount };
+inline const char *waveName(int style){
+  return style==Pulse?ui("脉冲","Pulse"):style==ThinBars?ui("细柱","Thin bars"):ui("流线","Flow");
+}
+inline const char *powerName(int mode){
+  return mode==power::AlwaysOn?ui("常亮","Always on"):mode==power::Saver?ui("省电","Saver"):ui("均衡","Balanced");
+}
 struct SystemSettings {
+  power::Menu display;
   int item=VoiceItem;
+  int wave=Flow,draftWave=-1;
   bool wireless=false,drive=false;
-  int count()const{return int(ItemCount)+int(wireless)+int(drive);}
+  int displayItem()const{return int(ItemCount)+int(wireless)+int(drive);}
+  int count()const{return displayItem()+1;}
   bool draftEnglish=false,saveFailed=false;
 };
 inline SystemSettings menu;
@@ -81,6 +92,26 @@ inline void band(int x,int y,int w,int h,int color){
   box(x+1,y+1,2,h-2,color);box(x+w-3,y+1,2,h-2,color);
   box(x,y+3,1,h-6,color);box(x+w-1,y+3,1,h-6,color);
 }
+// Shared four-row layout. The cursor and viewport move independently.
+struct MenuList {
+  int cursor,scroll;
+  MenuList(int selected,int count,int accent) {
+    const int first=selected>3?selected-3:0;
+    cursor=motion.focus((selected-first)*22,first*22);
+    scroll=motion.list.at(motion.ms);
+    band(4,23+cursor,229,20,accent);
+    if(count>4){
+      box(236,24,2,86,0x777777);
+      box(236,24+((scroll+cursor)*68+11*(count-1))/(22*(count-1)),2,18,accent);
+    }
+  }
+  int y(int i) const{return 25+i*22-scroll;}
+  bool visible(int i) const{return y(i)>=21&&y(i)<=97;}
+  bool active(int i) const{return y(i)-25-cursor<11&&25+cursor-y(i)<11;}
+};
+inline void arrowHead(int x,int y,int ink){
+  for(int i=0;i<5;i++){box(x+i,y-4+i,2,2,ink);box(x+i,y+4-i,2,2,ink);}
+}
 inline void optionIcon(int item,int x,int y,int c){
   auto line=[&](int a,int b,int u,int v){segment(x+a,y+b,x+u,y+v,c);};
   auto rect=[&](int a,int b,int w,int h){box(x+a,y+b,w,h,c);};
@@ -96,6 +127,14 @@ inline void optionIcon(int item,int x,int y,int c){
     rect(0,1,12,1);rect(0,9,12,1);rect(0,2,1,7);rect(11,2,1,7);
     for(int i=2;i<=8;i+=3)rect(i,4,2,1);
     rect(3,7,6,1);
+  }else if(item==WaveItem){
+    for(int i=0;i<5;i++){
+      const int h=i==2?5:i%2?3:1;
+      rect(1+i*2,5-h,1,h*2+1);
+    }
+  }else if(item==DisplayItem){
+    rect(0,1,12,1);rect(0,8,12,1);rect(0,1,1,8);rect(11,1,1,8);
+    rect(5,8,2,3);rect(3,10,6,1);
   }else if(item==ItemCount){
     rect(5,0,2,7);line(2,4,5,7);line(9,4,6,7);rect(1,9,10,2);
   }else{
@@ -105,15 +144,14 @@ inline void optionIcon(int item,int x,int y,int c){
 }
 inline void menuRows(bool choosing,bool usb,bool keyboard,int ink,int muted,int accent,int selectedInk,int mark){
   if(!menu.drive)motion.fresh=true;
-  const int shift=menu.drive?motion.inset():0;
   if(choosing){
-    label(10+shift,25,1,ink,"语言 / Language");
+    label(10,25,1,ink,"语言 / Language");
     const int cursor=motion.focus(menu.draftEnglish?76:48);
-    band(6+shift,cursor-4,228-shift,24,accent);
+    band(6,cursor-4,228,24,accent);
     for(int i=0;i<2;i++){
       int y=48+i*28;
       bool covered=cursor-y<12&&y-cursor<12;
-      label(14+shift,y,1,covered?selectedInk:ink,i?"English":"简体中文");
+      label(14,y,1,covered?selectedInk:ink,i?"English":"简体中文");
       if(i==uiEnglish){
         int c=covered?selectedInk:mark;
         segment(213,y+8,216,y+11,c);segment(216,y+11,223,y+4,c);
@@ -122,33 +160,31 @@ inline void menuRows(bool choosing,bool usb,bool keyboard,int ink,int muted,int 
     return;
   }
   const char *names[]={ui("语音激活键","Voice shortcut"),ui("连接详情","Connection info"),
-                       ui("语言","Language"),ui("切回打字","Type"),ui("固件更新","Firmware update"),"Wi-Fi"};
+                       ui("语言","Language"),ui("切回打字","Type"),ui("语音波形","Waveform"),
+                       ui("固件更新","Firmware"),"Wi-Fi",ui("显示与省电","Display")};
   const int count=menu.count(),height=22;
   const int first=menu.item>3?menu.item-3:0;
   const int cursor=motion.focus((menu.item-first)*height,first*height);
   const int scroll=motion.list.at(motion.ms);
   const int left=menu.drive?4:6;
-  band(left+shift,23+cursor,234-left-shift,20,accent);
+  band(left,23+cursor,234-left,20,accent);
   for(int i=0;i<count;++i){
     int y=25+i*height-scroll;
     if(y<18||y>99)continue;
     bool covered=y-25-cursor<11&&25+cursor-y<11;
     const int color=covered?selectedInk:muted;
+    const int item=i==menu.displayItem()?int(DisplayItem):i;
     int x=menu.drive?29:13;
-    if(menu.drive){
-      const int dx=motion.inset(9+i*2);
-      x+=dx;
-      optionIcon(i,10+dx,y+2,color);
-    }
-    label(x,y,1,covered?selectedInk:ink,names[i]);
-    // Delay the right column until it clears the incoming English label.
-    if(shift>4&&uiEnglish)continue;
+    if(menu.drive)optionIcon(item,10,y+2,color);
+    label(x,y,1,covered?selectedInk:ink,names[item]);
     int right=menu.drive?150:146;
     if(i==VoiceItem)field(right,y,1,color,MicMode);
     if(i==LinkItem)label(right,y,1,color,keyboard?(usb?"USB":"BLE"):ui("离线","Offline"));
     if(i==LanguageItem)label(right,y,1,color,ui("简体中文","English"));
-    if(i==ItemCount)label(right,y,1,color,"Wi-Fi");
-    if(i==ItemCount+1)label(right,y,1,color,"2.4 GHz");
+    if(i==WaveItem)label(right,y,1,color,waveName(menu.wave));
+    if(item==ItemCount)label(right,y,1,color,"Wi-Fi");
+    if(item==WifiItem)label(right,y,1,color,"2.4 GHz");
+    if(item==DisplayItem)label(right,y,1,color,powerName(menu.display.saved.mode));
     if(i==TypingItem)label(right,y,1,color,"Fn + Enter");
   }
   if(menu.drive){
