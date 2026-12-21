@@ -12,7 +12,7 @@ int main(int argc,char **argv){
   Desk d;Mirror mirror;
   uint32_t now=0xffffff00u;
   uint8_t clock[]={5,42,0,0,0};d.command(clock,sizeof(clock),now,usb);
-  assert(d.seconds==42 && d.hasTime && d.clockAt==now && !d.viewer.active(now));
+  assert(d.clock.value==42 && d.clock.pending && d.clock.at==now && !d.viewer.active(now));
   d.command(request,sizeof(request),now,usb);
   assert(d.viewer.active(now+2699) && !d.viewer.active(now+2700));
   assert(d.viewer.usb==usb && !d.waiting && !d.offset);

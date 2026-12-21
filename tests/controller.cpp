@@ -170,6 +170,9 @@ struct Radio{
         }
         bool failSave=false;
         bool english=false;int writes=0;
+        int16_t zone=unknownZone;
+        int16_t getShort(const char *k,int16_t){assert(!strcmp(k,"clockZone"));return zone;}
+        size_t putShort(const char *k,int16_t v){assert(!strcmp(k,"clockZone"));zone=v;return 2;}
         size_t putBool(const char *k,bool v){
             assert(!strcmp(k,"uiEnglish"));if(failSave)return 0;
             english=v;++writes;return 1;
@@ -601,6 +604,25 @@ int main(int argc,char** argv){
     if(argc>1&&!strcmp(argv[1],"upgrade")){upgradeCase(false);return 0;}
     if(argc>1&&!strcmp(argv[1],"rollback")){upgradeCase(true);return 0;}
 #endif
+    if(argc>1 && !strcmp(argv[1],"clock")){
+        canvas.allocated=true;radio.online=true;
+        begin();step(0,false,2000);
+        auto &lcd=screen();
+        assert(!(radio.desk.state[11]&128)&&lcd.output.find("--:--")!=std::string::npos);
+        uint8_t timePacket[7]={5};
+        put32(timePacket+1,1704067200);put16(timePacket+5,480);
+        radio.desk.command(timePacket,7,clockMs,true);
+        step(keyMask(A));assert(radio.desk.clock.pending);
+        step(); // release report, then the first idle tick
+        lcd.output.clear();step();
+        assert((radio.desk.state[11]&128)&&lcd.output.find("08:00")!=std::string::npos);
+        assert(radio.prefs.zone==480&&radio.desk.current.rev==1&&radio.views.empty());
+        radio.online=false;radio.desk.reset();systemRTC.utc+=60;
+        lcd.output.clear();step(0,false,60000);
+        assert((radio.desk.state[11]&128)&&lcd.output.find("08:01")!=std::string::npos);
+        puts("PASS panel --:-- to 08:00, typing deferral, disconnected 08:01 and clock flag");
+        return 0;
+    }
     if(argc>1 && !strcmp(argv[1],"intro")){
         begin();step();
         assert(intro.visible&&page==Home);

@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p .build
+clang++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/DotADV tests/clock.cpp -o .build/host-clock
+.build/host-clock
 clang++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/DotADV tests/mirror_ram.cpp -o .build/host-mirror-ram
 .build/host-mirror-ram
 python3 scripts/tiles.py --check
@@ -34,6 +36,7 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/DotADV tests/upgrade.cpp -o 
 clang++ -std=c++17 -Wall -Wextra -Werror -DFOVEA_TEST_AIR -DFOVEA_DIRECT -Ifirmware/DotADV tests/controller.cpp -o .build/host-wireless
 .build/host-wireless air
 .build/host-desk
+.build/host-controller clock
 .build/host-controller intro
 .build/host-controller
 .build/host-controller typeless

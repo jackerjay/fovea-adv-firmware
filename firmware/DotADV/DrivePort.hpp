@@ -85,6 +85,18 @@ struct Manager {
   WiFiServer server{port,1};
   WiFiClient client;
   bool listening=false,lan=false;
+#ifndef FOVEA_TEST_DRIVE
+  std::atomic<bool> clockStarted{false};
+  uint32_t clockAt=0,clockCheck=0;
+  void stopClock(){
+    if(clockStarted.exchange(false))esp_sntp_stop();
+  }
+  void pollClock(){
+    if(!clockStarted || air::shared.running() || millis()-clockCheck<250)return;
+    clockCheck=millis();
+    if(validUTC(time(nullptr)) || clockCheck-clockAt>=25000 || WiFi.status()!=WL_CONNECTED)stopClock();
+  }
+#endif
   // Disable new remote work before a conflicting job checks ownership.
   bool pause(){permitted=false;return !busy.load()&&local.load()!=1&&usb.load()!=1;}
   void detach(){++usbEpoch;}
@@ -122,6 +134,9 @@ struct Manager {
     client.stop();lan=false;wire->reset();files.cancel();
   }
   void disconnect(){
+#ifndef FOVEA_TEST_DRIVE
+    stopClock();
+#endif
     if(listening)server.end();
     listening=false;
     WiFi.disconnect(true,false);WiFi.mode(WIFI_OFF);
@@ -191,6 +206,11 @@ struct Manager {
     }
     if(!localUser&&(current!=epoch.load()||serial!=usbEpoch.load())){disconnect();return Stale;}
     if(cmd==Join&&!air::save(s,false)){disconnect();return IO;}
+#ifndef FOVEA_TEST_DRIVE
+    // Only after an explicit join. Never turn the radio on just for time.
+    clockStarted=air::startNetworkClock();
+    clockAt=millis();
+#endif
     return OK;
   }
   size_t handle(const uint8_t *p,size_t n,uint8_t *out,bool device=false){
@@ -323,6 +343,10 @@ struct Manager {
     for(;;){
       ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(8));
       q.busy=true;
+#ifndef FOVEA_TEST_DRIVE
+      // The Wi-Fi menu can stay open while remote file requests are paused.
+      q.pollClock();
+#endif
       if(q.permitted||q.local.load()==1||q.usb.load()==1||q.files.open()||q.lan||
          q.current!=q.epoch.load()||q.serial!=q.usbEpoch.load())q.step();
       q.busy=q.files.open();

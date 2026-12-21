@@ -2,6 +2,7 @@
 #include <initializer_list>
 #include "Keys.hpp"
 #include "Codec.hpp"
+#include "Clock.hpp"
 #include "Mirror.hpp"
 namespace dot {
 struct Config {
@@ -40,8 +41,7 @@ struct Desk {
   AgentMessage pending;
   bool news=false;
   Viewer viewer;
-  uint32_t clockAt=0,seconds=0;
-  bool hasTime=false;
+  ClockSample clock;
   void reset(){
     viewer={};
     offset=0;tx=serial=0;waiting=false;pending={};news=true;
@@ -57,9 +57,7 @@ struct Desk {
     if(n<5)return;
     uint32_t id=get32(p+1);
     if(p[0]==4 && n==5){viewer={id,now,usb};return;}
-    if(p[0]==5 && n==5 && id<86400){
-      hasTime=true;seconds=id;clockAt=now;return;
-    }
+    if(p[0]==5){clock.receive(p,n,now);return;}
     if(p[0]==3 && n>=7 && n<=90 && p[5]<=2 && p[6]<=5){
       pending={};pending.source=p[5];pending.state=p[6];
       if(n>7)memcpy(pending.text,p+7,n-7);

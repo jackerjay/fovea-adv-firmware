@@ -1,6 +1,7 @@
 #pragma once
 #if defined(ARDUINO) && defined(FOVEA_DIRECT)
 #include "AirShared.hpp"
+#include "Clock.hpp"
 #include "CardStorage.hpp"
 #include <WiFi.h>
 #include <esp_crt_bundle.h>
@@ -13,6 +14,13 @@
 #include <atomic>
 
 namespace dot::air {
+// A Wi-Fi update can borrow a station already waiting for SNTP. Only the
+// worker that started the client stops it when its job is done.
+inline bool startNetworkClock(){
+  if(validUTC(time(nullptr)) || esp_sntp_enabled())return false;
+  configTime(0,0,"pool.ntp.org","time.cloudflare.com");
+  return true;
+}
 struct Digest {
   mbedtls_sha256_context ctx{};
   Digest(){mbedtls_sha256_init(&ctx);}
@@ -138,10 +146,9 @@ struct Port:Verifier {
       delay(120);
     }
     if(!poll())return false;
-    if(time(nullptr)<1704067200){
-      configTime(0,0,"pool.ntp.org","time.cloudflare.com");
-      clockStarted=true;
-      while(time(nullptr)<1704067200){
+    if(!validUTC(time(nullptr))){
+      clockStarted=startNetworkClock();
+      while(!validUTC(time(nullptr))){
         if(!poll()||now()-start>25000)return false;
         delay(120);
       }

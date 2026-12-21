@@ -4,6 +4,12 @@
 
 The version describes the feature set. The device compares build numbers when installing signed updates. Earlier development builds are included here for reference.
 
+## 0.4.11 · Development build 2026122101
+
+- Keep the companion clock running when the Mac disconnects. Mac build 53 sends UTC and the local offset. Older senders can still set the time of day.
+- After a power loss, reconnect to the Mac or join Wi-Fi to retrieve UTC. The device remembers the last local offset and shows `--:--` until both values are available.
+- [Clock behavior and verification in Chinese](firmware/notes/0.4.11.md)
+
 ## [0.4.10](https://github.com/jackerjay/fovea-adv-firmware/releases/tag/v0.4.10) · 2026-12-18
 
 - Made live display preview more reliable by allocating memory in small chunks as the frame is encoded. The device retries incomplete frames.

@@ -15,6 +15,8 @@ inline const auto *panelFont=&compactfont::panel;
 inline auto *panelFont=&fonts::efontCN_16;
 #endif
 Radio radio;
+SystemRTC systemRTC;
+DeviceClock panelClock;
 Capture audio;
 USBHIDKeyboard cable;
 Keyboard keyboard;
@@ -156,13 +158,9 @@ void paint(){
   if(intro.visible)startup::draw(now-intro.start);
   else{
     char clock[6]="--:--";
-    if(page==Home||page==Partners){
-      Radio::Guard guard(radio.lock);
-      const auto &d=radio.desk;
-      if(d.hasTime){
-        unsigned seconds=(d.seconds+uint32_t(millis()-d.clockAt)/1000)%86400;
-        snprintf(clock,sizeof(clock),"%02u:%02u",seconds/3600,seconds/60%60);
-      }
+    if((page==Home||page==Partners)&&panelClock.valid()){
+      unsigned seconds=panelClock.seconds;
+      snprintf(clock,sizeof(clock),"%02u:%02u",seconds/3600%24,seconds/60%60);
     }
     drawDesktop(page,theme,now/110,linked,micReady,usb,battery,keyboard.active,radio.desk.current,clock);
   }
@@ -491,13 +489,19 @@ void updateDesk(bool g0){
 #ifdef FOVEA_AIR
   if(air::shared.running())idle=false;
 #endif
+  ClockSample sample;
   if(idle && changedPet && now-chosenAt>=500)saveConfig(radio.desk.current);
   {
     Radio::Guard guard(radio.lock);
     auto &d=radio.desk;
+    if(idle && d.clock.pending){sample=d.clock;d.clock.pending=false;}
     if(d.news){desktop.push(d.pending);d.news=false;drawNow=true;}
     if(d.commit(radio.prefs,idle&&!changedPet&&(page==Home||page==Partners)&&radio.storageOK,now))loadConfig();
   }
+  unsigned previousMinute=panelClock.seconds/60;
+  panelClock.tick(systemRTC,millis(),sample);
+  if(sample.pending && radio.storageOK)panelClock.save(radio.prefs);
+  if(previousMinute!=panelClock.seconds/60)drawNow=true;
   if(!recording && !held && sent==Report{} && !g0){
     if(usb!=wantsUSB()){
       if(linked)route({},true);
@@ -518,7 +522,7 @@ void publishStatus(){
   int management=wired&&c.policy!=1?3:verified?2:1;
   bool talk=hasBridge&&(!profiles.current().active()||shortcuts());
   int voice=talk?(radio.useWire?3:2):1;
-  int screenFlags=(buffered?1:0)|(uiEnglish?2:0);
+  int screenFlags=(buffered?1:0)|(uiEnglish?2:0)|(panelClock.valid()?128:0);
 #ifdef FOVEA_AIR
 #ifdef FOVEA_DRIVE
   if(page==drive::pageID)screenFlags|=32;
@@ -568,6 +572,7 @@ void begin(){
   }
   M5Cardputer.Speaker.end();audio.init();M5Cardputer.Display.setBrightness(148);
   USB.productName("Fovea ADV");cable.begin();radio.wire.init();USB.begin();radio.init();
+  if(radio.storageOK)panelClock.load(radio.prefs);
   uiEnglish=radio.storageOK && radio.prefs.getBool("uiEnglish",false);
   if(radio.storageOK)profiles=VoiceProfiles::load(radio.prefs.getULong64("micModes",0),
                                                  radio.prefs.getUInt("mic",0));

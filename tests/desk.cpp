@@ -129,6 +129,24 @@ int main(){
   const uint8_t macBeat[]={0x48,0x34,0,0,1,1,0,0,0,0x8c,0x1f,0xc4,0xca,0xc2,0x04,0x9f,0xc3,0x9a,0xb9,0xa9,0x04,0x66,0x43,0x14,0x27};
   port.in.insert(port.in.end(),macBeat,macBeat+sizeof(macBeat));
   poll(110);assert(wire.online&&port.out.size()==58&&port.out[41]==0);
+  // Verify the new command on an authenticated copy, without disturbing
+  // the voice sequence on the original port.
+  {
+    auto peer=wire;
+    Desk local;
+    auto drive=[&](uint32_t t){
+      peer.poll(proof,local,0,t,[](uint8_t*,size_t){assert(false);},[](const uint8_t*){assert(false);});
+    };
+    uint8_t sample[7]={5};put32(sample+1,1704067200);put16(sample+5,uint16_t(-210));
+    peer.port.host(4,2,sample,7,key,true);drive(111);
+    assert(!local.clock.pending);
+    peer.port.host(4,2,sample,7,key);drive(112);
+    assert(local.clock.pending && local.clock.value==1704067200 && local.clock.zone==-210);
+    local.clock.pending=false;
+    peer.port.host(4,2,sample,7,key);drive(113);assert(!local.clock.pending);
+    peer.port.host(4,3,sample,7,key);drive(114);
+    assert(local.clock.pending&&!local.viewer.active(114));
+  }
   uint8_t packet[12]={1,Drained};port.host(2,2,packet,12,key);poll(116);
   port.host(2,2,packet,12,key);poll(121);assert(receipts==1);
   port.host(3,3,nullptr,0,key);poll(125);assert(port.out.size()==489&&port.out[4]==3);
